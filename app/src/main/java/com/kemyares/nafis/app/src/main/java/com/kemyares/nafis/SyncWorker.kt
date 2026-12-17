@@ -13,7 +13,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         return try {
             val repo = NafisRepository { cookie }
-            val cases = repo.fetchTodayCases(status = 1)
+            // مراقبة الحالات الجديدة (غير مؤكدة = 2)
+            val cases = repo.fetchCases(status = 2, daysAgo = 0)
             if (cases.isEmpty()) return Result.success()
 
             val seenIds = prefs.getStringSet("seen_order_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
