@@ -43,7 +43,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repo: NafisRepository
 
     private var allCases: List<RadiationCase> = emptyList()
-    private var currentFilter = "ALL"
+    private var currentModality = "ALL"
+    private var currentStatus = 2 // الافتراضي: 2 = غير مؤكدة (حالات جديدة)
+    private var currentDaysAgo = 0 // 0 = اليوم، 1 = أمس
 
     private lateinit var casesContainer: LinearLayout
     private lateinit var statusText: TextView
@@ -58,7 +60,6 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
         repo = NafisRepository { prefs.getString("session_cookie", "").orEmpty() }
 
-        // طلب صلاحية الإشعارات (Android 13+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -91,15 +92,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         statusText = TextView(this).apply {
-            text = "حالات اليوم (المتأكدة)"
+            text = "حالات جديدة (غير مؤكدة)"
             setTextColor(Color.WHITE)
-            textSize = 18f
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val loginBtn = Button(this).apply {
-            text = "تسجيل دخول"
+            text = "دخول"
             setBackgroundColor(Color.parseColor("#1E88E5"))
             setTextColor(Color.WHITE)
             setOnClickListener { showLoginWebView() }
@@ -109,10 +110,44 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(loginBtn)
         mainPanel.addView(headerRow)
 
-        // أزرار الفلتر
+        // صف اختيار الحالة (غير مؤكدة / مؤكدة / الكل) + اليوم/أمس
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 12, 0, 8)
+        }
+        listOf(2 to "جديدة", 1 to "مؤكدة", 0 to "الكل").forEach { (st, label) ->
+            val btn = Button(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#37474F"))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 6
+                }
+                setOnClickListener {
+                    currentStatus = st
+                    loadCases()
+                }
+            }
+            statusRow.addView(btn)
+        }
+        val dayBtn = Button(this).apply {
+            text = "اليوم"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#4A148C"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                currentDaysAgo = if (currentDaysAgo == 0) 1 else 0
+                text = if (currentDaysAgo == 0) "اليوم" else "أمس"
+                loadCases()
+            }
+        }
+        statusRow.addView(dayBtn)
+        mainPanel.addView(statusRow)
+
+        // أزرار فلتر الجهاز (الكل / CT / MRI / CR)
         val filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 16, 0, 16)
+            setPadding(0, 4, 0, 12)
         }
         listOf("ALL" to "الكل", "CT" to "CT", "MRI" to "MRI", "CR" to "CR").forEach { (key, label) ->
             val btn = Button(this).apply {
@@ -120,10 +155,10 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.parseColor("#2A2A2A"))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 8
+                    marginEnd = 6
                 }
                 setOnClickListener {
-                    currentFilter = key
+                    currentModality = key
                     renderCases()
                 }
             }
@@ -244,13 +279,15 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.isRefreshing = true
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                allCases = repo.fetchTodayCases(status = 1)
-                val seenIds = allCases.map { it.orderId }.toSet()
-                if (!prefs.getBoolean("initialized", false) && seenIds.isNotEmpty()) {
-                    prefs.edit()
-                        .putStringSet("seen_order_ids", seenIds)
-                        .putBoolean("initialized", true)
-                        .apply()
+                allCases = repo.fetchCases(status = currentStatus, daysAgo = currentDaysAgo)
+                if (currentStatus == 2 && currentDaysAgo == 0) {
+                    val seenIds = allCases.map { it.orderId }.toSet()
+                    if (!prefs.getBoolean("initialized", false) && seenIds.isNotEmpty()) {
+                        prefs.edit()
+                            .putStringSet("seen_order_ids", seenIds)
+                            .putBoolean("initialized", true)
+                            .apply()
+                    }
                 }
                 renderCases()
             } catch (e: Exception) {
@@ -263,12 +300,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderCases() {
         casesContainer.removeAllViews()
-        val filtered = if (currentFilter == "ALL") allCases else allCases.filter { it.modality == currentFilter }
-        statusText.text = "الحالات: ${filtered.size} (${if (currentFilter == "ALL") "الكل" else currentFilter})"
+        val filtered = if (currentModality == "ALL") allCases else allCases.filter { it.modality == currentModality }
+        val statusLabel = when (currentStatus) {
+            2 -> "جديدة"
+            1 -> "مؤكدة"
+            else -> "الكل"
+        }
+        val dayLabel = if (currentDaysAgo == 0) "اليوم" else "أمس"
+        statusText.text = "$statusLabel ($dayLabel): ${filtered.size}"
 
         if (filtered.isEmpty()) {
             val emptyView = TextView(this).apply {
-                text = "لا توجد حالات متاحة حاليًا لهذا الفلتر.\nاسحب للأسفل للتحديث أو اضغط (تسجيل دخول) لو الجلسة انتهت."
+                text = "لا توجد حالات ($statusLabel) لـ $dayLabel.\nجرب تضغط (أمس) أو (مؤكدة)، أو اسحب للأسفل للتحديث."
                 setTextColor(Color.parseColor("#AAAAAA"))
                 textSize = 14f
                 gravity = Gravity.CENTER
