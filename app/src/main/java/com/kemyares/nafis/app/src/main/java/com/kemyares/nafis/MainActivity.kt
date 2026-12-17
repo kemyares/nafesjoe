@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -16,12 +17,21 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.*
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import androidx.work.*
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,7 +39,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var prefs: android.content.SharedPreferences
+    private lateinit var prefs: SharedPreferences
     private lateinit var repo: NafisRepository
 
     private var allCases: List<RadiationCase> = emptyList()
@@ -39,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var webView: WebView
+    private lateinit var webContainer: LinearLayout
     private lateinit var mainPanel: LinearLayout
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -47,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
         repo = NafisRepository { prefs.getString("session_cookie", "").orEmpty() }
 
+        // طلب صلاحية الإشعارات (Android 13+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -59,7 +71,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#121212")) }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#121212"))
+        }
 
         // --- لوحة الحالات الرئيسية ---
         mainPanel = LinearLayout(this).apply {
@@ -127,32 +141,65 @@ class MainActivity : AppCompatActivity() {
         }
 
         val scrollView = ScrollView(this)
-        casesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        casesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         scrollView.addView(casesContainer)
         swipeRefresh.addView(scrollView)
         mainPanel.addView(swipeRefresh)
 
-        // --- WebView لتسجيل الدخول وحفظ الـ Cookie ---
-        webView = WebView(this).apply {
+        // --- شاشة تسجيل الدخول (WebView) مع زرار تأكيد يدوي ---
+        webContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val doneLoginBtn = Button(this).apply {
+            text = "تم تسجيل الدخول — عرض الحالات"
+            setBackgroundColor(Color.parseColor("#2E7D32"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
+                if (cookies.isNotBlank()) {
+                    saveCookieAndOpenCases(cookies)
+                } else {
+                    Toast.makeText(this@MainActivity, "سجل دخول على الموقع الأول", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        webView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
-                    if (url != null && url.contains("/his/") && cookies.contains("sessionid")) {
-                        prefs.edit().putString("session_cookie", cookies).apply()
-                        visibility = View.GONE
-                        mainPanel.visibility = View.VISIBLE
-                        scheduleBackgroundSync()
-                        loadCases()
+                    val loggedIn = url != null &&
+                            !url.contains("login", ignoreCase = true) &&
+                            cookies.isNotBlank() &&
+                            url.length > "https://omega.alnafis.com/".length
+
+                    if (loggedIn) {
+                        saveCookieAndOpenCases(cookies)
                     }
                 }
             }
         }
 
+        webContainer.addView(doneLoginBtn)
+        webContainer.addView(webView)
+
         root.addView(mainPanel)
-        root.addView(webView)
+        root.addView(webContainer)
         setContentView(root)
 
         if (prefs.getString("session_cookie", "").isNullOrBlank()) {
@@ -163,9 +210,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveCookieAndOpenCases(cookies: String) {
+        prefs.edit().putString("session_cookie", cookies).apply()
+        webContainer.visibility = View.GONE
+        mainPanel.visibility = View.VISIBLE
+        scheduleBackgroundSync()
+        loadCases()
+    }
+
     private fun showLoginWebView() {
         mainPanel.visibility = View.GONE
-        webView.visibility = View.VISIBLE
+        webContainer.visibility = View.VISIBLE
         webView.loadUrl("https://omega.alnafis.com")
     }
 
@@ -199,7 +254,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 renderCases()
             } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
                 swipeRefresh.isRefreshing = false
             }
@@ -210,6 +265,18 @@ class MainActivity : AppCompatActivity() {
         casesContainer.removeAllViews()
         val filtered = if (currentFilter == "ALL") allCases else allCases.filter { it.modality == currentFilter }
         statusText.text = "الحالات: ${filtered.size} (${if (currentFilter == "ALL") "الكل" else currentFilter})"
+
+        if (filtered.isEmpty()) {
+            val emptyView = TextView(this).apply {
+                text = "لا توجد حالات متاحة حاليًا لهذا الفلتر.\nاسحب للأسفل للتحديث أو اضغط (تسجيل دخول) لو الجلسة انتهت."
+                setTextColor(Color.parseColor("#AAAAAA"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(24, 64, 24, 24)
+            }
+            casesContainer.addView(emptyView)
+            return
+        }
 
         for (c in filtered) {
             val card = LinearLayout(this).apply {
