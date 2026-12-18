@@ -14,4 +14,18 @@ data class RadiationCase(
             examName.contains("عادي") || examName.contains("سينية") -> "CR"
             else -> "OTHER"
         }
+
+    val isContrast: Boolean
+        get() {
+            val noContrast = examName.contains("بدون صبغ") || examName.contains("بغير صبغ")
+            if (noContrast) return false
+            return examName.contains("بصبغ") || examName.contains("بالصبغ") ||
+                    examName.contains("مع صبغ") || examName.contains("contrast", ignoreCase = true)
+        }
+
+    val is3D: Boolean
+        get() = examName.contains("ثلاثي") || examName.contains("3D", ignoreCase = true)
+
+    val isEmergency: Boolean
+        get() = examName.contains("طوارئ") || examName.contains("عاجل") || examName.contains("استقبال")
 }
