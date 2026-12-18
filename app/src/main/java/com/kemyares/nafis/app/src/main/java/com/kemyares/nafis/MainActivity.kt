@@ -112,7 +112,7 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(loginBtn)
         mainPanel.addView(headerRow)
 
-        // صف اختيار الحالة (غير مؤكدة / مؤكدة / الكل) + اليوم/أمس
+        // صف اختيار الحالة (جديدة / مؤكدة / الكل) + اليوم/أمس
         val statusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 12, 0, 8)
@@ -356,8 +356,8 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-            // الطريقة الأولى: نسخ كود المريض + فتح PACS
-            val copyCodeBtn = Button(this).apply {
+            // الطريقة الأولى: فتح الحالة مباشرة في SonicDICOM Viewer بـ patientid + نسخ الكود احتياطيًا
+            val openViewerBtn = Button(this).apply {
                 text = "كود: ${c.patientId}"
                 setBackgroundColor(Color.parseColor("#1565C0"))
                 setTextColor(Color.WHITE)
@@ -367,8 +367,8 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("PatientID", c.patientId))
-                    Toast.makeText(this@MainActivity, "تم نسخ الكود: ${c.patientId}", Toast.LENGTH_SHORT).show()
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://pacs.omegascaneg.com/")))
+                    val viewerUrl = "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(c.patientId)}"
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewerUrl)))
                 }
             }
 
@@ -402,7 +402,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            actionsRow.addView(copyCodeBtn)
+            actionsRow.addView(openViewerBtn)
             actionsRow.addView(shareLinkBtn)
 
             card.addView(title)
