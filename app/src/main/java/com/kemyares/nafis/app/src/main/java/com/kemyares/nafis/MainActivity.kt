@@ -50,6 +50,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -67,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedCal: Calendar = Calendar.getInstance()
     private var searchQuery = ""
     private var isExternalWebMode = false
+    private var loadJob: Job? = null
 
     private lateinit var casesContainer: LinearLayout
     private lateinit var statsText: TextView
@@ -570,8 +572,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadCases(silent: Boolean = false) {
+        loadJob?.cancel()
         if (!silent) swipeRefresh.isRefreshing = true
-        CoroutineScope(Dispatchers.Main).launch {
+        loadJob = CoroutineScope(Dispatchers.Main).launch {
             try {
                 val dateStr = selectedDateStr()
                 allCases = repo.fetchCases(status = currentStatus, dateStr = dateStr)
@@ -586,7 +589,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 renderCases()
             } catch (e: Exception) {
-                if (!silent) {
+                if (!silent && e !is kotlinx.coroutines.CancellationException) {
                     Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             } finally {
@@ -709,7 +712,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 card.addView(examView)
 
-                // عرض الشكوى (ملاحظة الزيارة) تلقائيًا في الحالات المؤكدة
+                // نص الشكوى (يظهر فقط عند الضغط على زرار "شكوى")
                 val noteView = TextView(this).apply {
                     visibility = View.GONE
                     setTextColor(Color.parseColor("#A5D6A7"))
@@ -717,19 +720,6 @@ class MainActivity : AppCompatActivity() {
                     setPadding(0, 0, 0, 8)
                 }
                 card.addView(noteView)
-
-                if (currentStatus == 1 || currentStatus == 0) {
-                    CoroutineScope(Dispatchers.Main).launch {
-                        try {
-                            val details = repo.fetchCaseDetails(c.orderId, c.editUrl)
-                            if (!details.visitNote.isNullOrBlank()) {
-                                noteView.text = "📝 الشكوى: ${details.visitNote}"
-                                noteView.visibility = View.VISIBLE
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
 
                 val actionsRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -739,9 +729,11 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
+                // 1. لينك الشير
                 val shareBtn = Button(this).apply {
                     text = "شير"
                     textSize = 11f
+                    setPadding(4, 0, 4, 0)
                     setBackgroundColor(Color.parseColor("#2E7D32"))
                     setTextColor(Color.WHITE)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
@@ -770,9 +762,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // 2. واتساب (مع الشكوى والكود)
                 val waBtn = Button(this).apply {
-                    text = "واتساب"
+                    text = "واتس"
                     textSize = 11f
+                    setPadding(4, 0, 4, 0)
                     setBackgroundColor(Color.parseColor("#00695C"))
                     setTextColor(Color.WHITE)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
@@ -806,19 +800,51 @@ class MainActivity : AppCompatActivity() {
                             } catch (e: Exception) {
                                 Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
                             } finally {
-                                text = "واتساب"
+                                text = "واتس"
                                 isEnabled = true
                             }
                         }
                     }
                 }
 
+                // 3. زرار الشكوى (يسحبها عند الطلب فقط)
+                val noteBtn = Button(this).apply {
+                    text = "شكوى"
+                    textSize = 11f
+                    setPadding(4, 0, 4, 0)
+                    setBackgroundColor(Color.parseColor("#5D4037"))
+                    setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                    setOnClickListener {
+                        text = "..."
+                        isEnabled = false
+                        CoroutineScope(Dispatchers.Main).launch {
+                            try {
+                                val details = repo.fetchCaseDetails(c.orderId, c.editUrl)
+                                if (!details.visitNote.isNullOrBlank()) {
+                                    noteView.text = "📝 الشكوى: ${details.visitNote}"
+                                    noteView.visibility = View.VISIBLE
+                                } else {
+                                    Toast.makeText(this@MainActivity, "لا توجد شكوى مسجلة لهذه الحالة", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                text = "شكوى"
+                                isEnabled = true
+                            }
+                        }
+                    }
+                }
+
+                // 4. QR
                 val qrBtn = Button(this).apply {
                     text = "QR"
                     textSize = 11f
+                    setPadding(4, 0, 4, 0)
                     setBackgroundColor(Color.parseColor("#455A64"))
                     setTextColor(Color.WHITE)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f).apply { marginEnd = 4 }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f).apply { marginEnd = 4 }
                     setOnClickListener {
                         text = "..."
                         isEnabled = false
@@ -841,12 +867,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // 5. النفيس
                 val editBtn = Button(this).apply {
                     text = "النفيس"
                     textSize = 11f
+                    setPadding(4, 0, 4, 0)
                     setBackgroundColor(Color.parseColor("#37474F"))
                     setTextColor(Color.WHITE)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
                         val editFullUrl = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"
                         openInternalWeb(editFullUrl, "✖ إغلاق والعودة للحالات")
@@ -855,6 +883,7 @@ class MainActivity : AppCompatActivity() {
 
                 actionsRow.addView(shareBtn)
                 actionsRow.addView(waBtn)
+                actionsRow.addView(noteBtn)
                 actionsRow.addView(qrBtn)
                 actionsRow.addView(editBtn)
                 card.addView(actionsRow)
