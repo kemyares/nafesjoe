@@ -1346,7 +1346,7 @@ class MainActivity : AppCompatActivity() {
         ) { dialog.dismiss(); sendShiftHandover() })
 
         container.addView(makeSheetOptionRow(
-            "تقرير الشيفت", "إحصائية مفصلة مع خيارات التخصيص والإرسال", iconKind = "report",
+            "تقرير الشيفت", "إجمالي الفحوصات وتفصيل كل جهاز مع خيارات التخصيص", iconKind = "report",
             iconColor = Palette.TEAL_TEXT, trailingText = "عرض", trailingBg = Palette.TEAL_SOFT_BG, trailingColor = Palette.TEAL_TEXT
         ) { dialog.dismiss(); showShiftReportSheet() })
 
@@ -1680,8 +1680,8 @@ class MainActivity : AppCompatActivity() {
                 put("rep_bold", prefs.getBoolean("rep_bold", true))
                 put("rep_hide_zeros", prefs.getBoolean("rep_hide_zeros", true))
                 put("rep_contrast_detail", prefs.getBoolean("rep_contrast_detail", true))
+                put("rep_exam_breakdown", prefs.getBoolean("rep_exam_breakdown", true))
                 put("rep_ampoules", prefs.getBoolean("rep_ampoules", true))
-                put("rep_contrast_list", prefs.getBoolean("rep_contrast_list", false))
                 put("rep_signature", prefs.getString("rep_signature", ""))
             }
             copyToClipboard("NafisBackup", obj.toString())
@@ -1718,8 +1718,8 @@ class MainActivity : AppCompatActivity() {
                             .putBoolean("rep_bold", obj.optBoolean("rep_bold", true))
                             .putBoolean("rep_hide_zeros", obj.optBoolean("rep_hide_zeros", true))
                             .putBoolean("rep_contrast_detail", obj.optBoolean("rep_contrast_detail", true))
+                            .putBoolean("rep_exam_breakdown", obj.optBoolean("rep_exam_breakdown", true))
                             .putBoolean("rep_ampoules", obj.optBoolean("rep_ampoules", true))
-                            .putBoolean("rep_contrast_list", obj.optBoolean("rep_contrast_list", false))
                             .putString("rep_signature", obj.optString("rep_signature", ""))
                             .apply()
                         Toast.makeText(this, "تمت الاستعادة بنجاح", Toast.LENGTH_SHORT).show()
@@ -1907,8 +1907,8 @@ class MainActivity : AppCompatActivity() {
         var useBold = prefs.getBoolean("rep_bold", true)
         var hideZeros = prefs.getBoolean("rep_hide_zeros", true)
         var showContrastBreakdown = prefs.getBoolean("rep_contrast_detail", true)
+        var showExamBreakdown = prefs.getBoolean("rep_exam_breakdown", true)
         var showAmpoules = prefs.getBoolean("rep_ampoules", true)
-        var showContrastList = prefs.getBoolean("rep_contrast_list", false)
         var techSignature = prefs.getString("rep_signature", "").orEmpty()
 
         val previewTv = TextView(this).apply {
@@ -1925,17 +1925,10 @@ class MainActivity : AppCompatActivity() {
 
         fun buildReportText(): String {
             val totalExams = allCases.size
-            val uniquePatients = allCases.map { it.patientId }.distinct().size
             val ampoules = allCases.filter { it.isContrastAmpoule }
             val ctAmpoules = ampoules.count { it.modality == "CT" }
             val mriAmpoules = ampoules.count { it.modality == "MRI" }
             val otherAmpoules = ampoules.size - ctAmpoules - mriAmpoules
-
-            val ctAll = allCases.filter { it.modality == "CT" }
-            val ctScans = ctAll.filter { !it.isContrastAmpoule }
-            val ctContrastPts = ctAll.filter { it.isContrast }.map { it.patientId }.toSet()
-            val ctContrast = ctScans.count { it.isContrast || ctContrastPts.contains(it.patientId) }
-            val ctPlain = ctScans.size - ctContrast
 
             val mriAll = allCases.filter { it.modality == "MRI" }
             val mriScans = mriAll.filter { !it.isContrastAmpoule }
@@ -1943,32 +1936,60 @@ class MainActivity : AppCompatActivity() {
             val mriContrast = mriScans.count { it.isContrast || mriContrastPts.contains(it.patientId) }
             val mriPlain = mriScans.size - mriContrast
 
-            val crCount = allCases.count { it.modality == "CR" && !it.isContrastAmpoule }
-            val otherCount = allCases.count { it.modality == "OTHER" && !it.isContrastAmpoule }
+            val ctAll = allCases.filter { it.modality == "CT" }
+            val ctScans = ctAll.filter { !it.isContrastAmpoule }
+            val ctContrastPts = ctAll.filter { it.isContrast }.map { it.patientId }.toSet()
+            val ctContrast = ctScans.count { it.isContrast || ctContrastPts.contains(it.patientId) }
+            val ctPlain = ctScans.size - ctContrast
+
+            val crScans = allCases.filter { it.modality == "CR" && !it.isContrastAmpoule }
+            val otherScans = allCases.filter { it.modality == "OTHER" && !it.isContrastAmpoule }
 
             val rlm = "\u200F"
             fun b(s: String) = if (useBold) "*$s*" else s
+
+            fun StringBuilder.appendExamBreakdown(scans: List<RadiationCase>) {
+                if (!showExamBreakdown || scans.isEmpty()) return
+                val grouped = scans.groupingBy { it.examName.trim() }
+                    .eachCount()
+                    .entries
+                    .sortedByDescending { it.value }
+                for ((exam, count) in grouped) {
+                    appendLine("${rlm}• $exam: ${b(count.toString())}")
+                }
+                appendLine()
+            }
 
             return buildString {
                 appendLine("${rlm}📊 ${b("تقرير حالات الأشعة")} — ${selectedDateStr()}")
                 appendLine("${rlm}الحالة: ${b(statusLabel)}")
                 appendLine("────────────────")
-                appendLine("${rlm}إجمالي الفحوصات: ${b(totalExams.toString())}  |  المرضى: ${b(uniquePatients.toString())}")
+                appendLine("${rlm}إجمالي الفحوصات: ${b(totalExams.toString())}")
                 appendLine("────────────────")
 
-                if (!hideZeros || ctScans.isNotEmpty()) {
-                    val detail = if (showContrastBreakdown) " (صبغة: $ctContrast | بدون: $ctPlain)" else ""
-                    appendLine("${rlm}• المقطعية (CT): ${b(ctScans.size.toString())}$detail")
-                }
+                // 1. إجمالي MRI + تفصيل فحوصاته
                 if (!hideZeros || mriScans.isNotEmpty()) {
                     val detail = if (showContrastBreakdown) " (صبغة: $mriContrast | بدون: $mriPlain)" else ""
-                    appendLine("${rlm}• الرنين (MRI): ${b(mriScans.size.toString())}$detail")
+                    appendLine("${rlm}🧲 ${b("إجمالي الرنين (MRI): ${mriScans.size}")}$detail")
+                    appendExamBreakdown(mriScans)
                 }
-                if (!hideZeros || crCount > 0) {
-                    appendLine("${rlm}• الأشعة العادية (CR): ${b(crCount.toString())}")
+
+                // 2. إجمالي CT + تفصيل فحوصاته
+                if (!hideZeros || ctScans.isNotEmpty()) {
+                    val detail = if (showContrastBreakdown) " (صبغة: $ctContrast | بدون: $ctPlain)" else ""
+                    appendLine("${rlm}🩻 ${b("إجمالي المقطعية (CT): ${ctScans.size}")}$detail")
+                    appendExamBreakdown(ctScans)
                 }
-                if (otherCount > 0) {
-                    appendLine("${rlm}• فحوصات أخرى: ${b(otherCount.toString())}")
+
+                // 3. إجمالي CR + تفصيل فحوصاته
+                if (!hideZeros || crScans.isNotEmpty()) {
+                    appendLine("${rlm}🦴 ${b("إجمالي العادية (CR): ${crScans.size}")}")
+                    appendExamBreakdown(crScans)
+                }
+
+                if (otherScans.isNotEmpty()) {
+                    appendLine("${rlm}• ${b("فحوصات أخرى: ${otherScans.size}")}")
+                    appendExamBreakdown(otherScans)
                 }
 
                 if (showAmpoules && (!hideZeros || ampoules.isNotEmpty())) {
@@ -1977,18 +1998,8 @@ class MainActivity : AppCompatActivity() {
                     if (!hideZeros || ctAmpoules > 0) parts.add("مقطعية: $ctAmpoules")
                     if (otherAmpoules > 0) parts.add("أخرى: $otherAmpoules")
                     val sub = if (parts.isNotEmpty()) " (${parts.joinToString(" | ")})" else ""
+                    appendLine("────────────────")
                     appendLine("${rlm}💉 أمبولات الصبغة: ${b(ampoules.size.toString())}$sub")
-                }
-
-                if (showContrastList) {
-                    val contrastCases = allCases.filter { it.isContrast && !it.isContrastAmpoule }
-                    if (contrastCases.isNotEmpty()) {
-                        appendLine("────────────────")
-                        appendLine("${rlm}${b("حالات الصبغة (${contrastCases.size}):")}")
-                        contrastCases.forEachIndexed { i, c ->
-                            appendLine("${rlm}${i + 1}) ${c.patientName} (${c.patientId}) — ${c.examName}")
-                        }
-                    }
                 }
 
                 if (techSignature.isNotBlank()) {
@@ -2034,6 +2045,9 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
+            addToggle("تفصيل الفحوصات", showExamBreakdown) {
+                showExamBreakdown = !showExamBreakdown; prefs.edit().putBoolean("rep_exam_breakdown", showExamBreakdown).apply()
+            }
             addToggle("عريض *Bold*", useBold) {
                 useBold = !useBold; prefs.edit().putBoolean("rep_bold", useBold).apply()
             }
@@ -2045,9 +2059,6 @@ class MainActivity : AppCompatActivity() {
             }
             addToggle("الأمبولات", showAmpoules) {
                 showAmpoules = !showAmpoules; prefs.edit().putBoolean("rep_ampoules", showAmpoules).apply()
-            }
-            addToggle("أسماء الصبغة", showContrastList) {
-                showContrastList = !showContrastList; prefs.edit().putBoolean("rep_contrast_list", showContrastList).apply()
             }
             addToggle(if (techSignature.isBlank()) "+ توقيع" else "تعديل التوقيع", techSignature.isNotBlank()) {
                 val input = EditText(this).apply {
