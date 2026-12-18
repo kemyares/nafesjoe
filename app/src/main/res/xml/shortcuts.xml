@@ -4,8 +4,8 @@
         android:shortcutId="open_ct"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_view"
-        android:shortcutShortLabel="حالات CT"
-        android:shortcutLongLabel="فتح حالات الأشعة المقطعية CT">
+        android:shortcutShortLabel="@string/shortcut_ct_short"
+        android:shortcutLongLabel="@string/shortcut_ct_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kemyares.nafis"
@@ -18,8 +18,8 @@
         android:shortcutId="toggle_shift"
         android:enabled="true"
         android:icon="@android:drawable/ic_popup_sync"
-        android:shortcutShortLabel="الشيفت المباشر"
-        android:shortcutLongLabel="تشغيل أو إيقاف وضع الشيفت المباشر">
+        android:shortcutShortLabel="@string/shortcut_shift_short"
+        android:shortcutLongLabel="@string/shortcut_shift_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kemyares.nafis"
@@ -32,8 +32,8 @@
         android:shortcutId="open_report"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_agenda"
-        android:shortcutShortLabel="تقرير الشيفت"
-        android:shortcutLongLabel="فتح تقرير الشيفت اليومي">
+        android:shortcutShortLabel="@string/shortcut_report_short"
+        android:shortcutLongLabel="@string/shortcut_report_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kemyares.nafis"
