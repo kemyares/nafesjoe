@@ -8,13 +8,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
+
+        // لو المستخدم قافل التنبيهات (Mute)
+        if (!prefs.getBoolean("notifications_enabled", true)) {
+            return Result.success()
+        }
+
         val cookie = prefs.getString("session_cookie", "").orEmpty()
         if (cookie.isBlank()) return Result.success()
 
+        val notifyModality = prefs.getString("notify_modality", "ALL") ?: "ALL"
+
         return try {
             val repo = NafisRepository { cookie }
-            // مراقبة الحالات الجديدة (غير مؤكدة = 2)
-            val cases = repo.fetchCases(status = 2, daysAgo = 0)
+            val cases = repo.fetchCases(status = 2, dateStr = repo.todayDateStr())
             if (cases.isEmpty()) return Result.success()
 
             val seenIds = prefs.getStringSet("seen_order_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -23,7 +30,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             for (c in cases) {
                 if (!seenIds.contains(c.orderId)) {
                     seenIds.add(c.orderId)
-                    if (!isFirstRun) {
+                    val matchesFilter = (notifyModality == "ALL" || c.modality == notifyModality)
+                    if (!isFirstRun && matchesFilter) {
                         NotificationHelper.showNewCaseNotification(applicationContext, c)
                     }
                 }
