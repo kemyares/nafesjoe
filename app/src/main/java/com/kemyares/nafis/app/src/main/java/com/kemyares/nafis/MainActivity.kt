@@ -2,6 +2,8 @@ package com.kemyares.nafis
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -44,7 +46,7 @@ class MainActivity : AppCompatActivity() {
 
     private var allCases: List<RadiationCase> = emptyList()
     private var currentModality = "ALL"
-    private var currentStatus = 2 // الافتراضي: 2 = غير مؤكدة (حالات جديدة)
+    private var currentStatus = 2 // 2 = غير مؤكدة (حالات جديدة)
     private var currentDaysAgo = 0 // 0 = اليوم، 1 = أمس
 
     private lateinit var casesContainer: LinearLayout
@@ -346,19 +348,66 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, 6, 0, 12)
             }
 
-            val pacsBtn = Button(this).apply {
-                text = "فتح على SonicDICOM"
-                setBackgroundColor(Color.parseColor("#2E7D32"))
+            val actionsRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            // الطريقة الأولى: نسخ كود المريض + فتح PACS
+            val copyCodeBtn = Button(this).apply {
+                text = "كود: ${c.patientId}"
+                setBackgroundColor(Color.parseColor("#1565C0"))
                 setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 8
+                }
                 setOnClickListener {
-                    val pacsUrl = "https://pacs.omegascaneg.com/"
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pacsUrl)))
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("PatientID", c.patientId))
+                    Toast.makeText(this@MainActivity, "تم نسخ الكود: ${c.patientId}", Toast.LENGTH_SHORT).show()
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://pacs.omegascaneg.com/")))
                 }
             }
 
+            // الطريقة الثانية: سحب وفتح لينك الشير من صفحة الحالة
+            val shareLinkBtn = Button(this).apply {
+                text = "لينك الشير"
+                setBackgroundColor(Color.parseColor("#2E7D32"))
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    text = "جاري السحب..."
+                    isEnabled = false
+                    CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            val link = repo.fetchShareLink(c.editUrl)
+                            if (!link.isNullOrBlank()) {
+                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("ShareLink", link))
+                                Toast.makeText(this@MainActivity, "تم نسخ وفتح لينك الشير", Toast.LENGTH_SHORT).show()
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                            } else {
+                                Toast.makeText(this@MainActivity, "مفيش لينك شير مضاف للحالة دي", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
+                        } finally {
+                            text = "لينك الشير"
+                            isEnabled = true
+                        }
+                    }
+                }
+            }
+
+            actionsRow.addView(copyCodeBtn)
+            actionsRow.addView(shareLinkBtn)
+
             card.addView(title)
             card.addView(exam)
-            card.addView(pacsBtn)
+            card.addView(actionsRow)
             casesContainer.addView(card)
         }
     }
