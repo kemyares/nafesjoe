@@ -6,6 +6,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -54,10 +55,16 @@ class NafisRepository(private val cookieProvider: () -> String) {
         return Regex("""csrftoken=([^;]+)""").find(cookie)?.groupValues?.get(1)?.trim().orEmpty()
     }
 
+    private fun cleanUrl(raw: String): String {
+        return Parser.unescapeEntities(raw, false)
+            .replace("&amp;", "&")
+            .trim()
+    }
+
     private fun extractLinkFromHtml(html: String): String? {
-        // 1. البحث عن رابط SonicDICOM / omegascaneg
+        // 1. البحث عن رابط SonicDICOM / omegascaneg وتنظيف رموز الـ HTML مثل &amp;
         val pacsRegex = Regex("""https?://[^\s"'<>]*omegascaneg\.com[^\s"'<>]*""", RegexOption.IGNORE_CASE)
-        pacsRegex.find(html)?.value?.let { return it }
+        pacsRegex.find(html)?.value?.let { return cleanUrl(it) }
 
         // 2. البحث جوه حقول الإدخال (input / textarea) مع استبعاد روابط النفيس نفسه
         val doc = Jsoup.parse(html)
@@ -71,7 +78,7 @@ class NafisRepository(private val cookieProvider: () -> String) {
                 !v.contains("alnafis.com", ignoreCase = true) &&
                 !v.contains("w3.org", ignoreCase = true)
             ) {
-                return v
+                return cleanUrl(v)
             }
         }
         return null
@@ -98,7 +105,7 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
         }
 
-        // المحاولة الثانية: POST (زي ما هو مكتوب في method="POST" في النفيس)
+        // المحاولة الثانية: POST
         val postReq = Request.Builder()
             .url(fullUrl)
             .post(FormBody.Builder().build())
