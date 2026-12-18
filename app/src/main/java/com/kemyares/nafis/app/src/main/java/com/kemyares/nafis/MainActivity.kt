@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         const val BLUE_TEXT = "#79C0FF"
 
         const val GREEN = "#1F6F43"
+        const val GREEN_SOFT_BG = "#12291C"
         const val GREEN_TEXT = "#56D364"
 
         const val TEAL = "#0E6251"
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity() {
         const val RED_TEXT = "#FF9492"
 
         const val PURPLE_SOFT_BG = "#221A33"
+        const val PURPLE_SOFT_BORDER = "#6E40C9"
         const val PURPLE_TEXT = "#C9A7FF"
 
         const val PIN_BG = "#151D2B"
@@ -140,6 +142,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class AuditItem(
+        val case: RadiationCase,
+        val missingLink: Boolean,
+        val missingNote: Boolean
+    )
+
     private lateinit var prefs: SharedPreferences
     private lateinit var repo: NafisRepository
     private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -154,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     private var currentWebUrl = ""
     private var loadJob: Job? = null
     private val expandedNotes = mutableSetOf<String>()
+    private val newlyArrivedOrderIds = mutableSetOf<String>()
 
     private lateinit var rootLayout: FrameLayout
     private lateinit var liveStatusBadge: TextView
@@ -759,10 +768,10 @@ class MainActivity : AppCompatActivity() {
         addChip("CT", ctCount, currentModality == "CT", Palette.BLUE_TEXT, Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER) {
             currentModality = if (currentModality == "CT") "ALL" else "CT"; updateSelectorLabels(); renderCases()
         }
-        addChip("MRI", mriCount, currentModality == "MRI", Palette.PURPLE_TEXT, Palette.PURPLE_SOFT_BG, "#6E40C9") {
+        addChip("MRI", mriCount, currentModality == "MRI", Palette.PURPLE_TEXT, Palette.PURPLE_SOFT_BG, Palette.PURPLE_SOFT_BORDER) {
             currentModality = if (currentModality == "MRI") "ALL" else "MRI"; updateSelectorLabels(); renderCases()
         }
-        addChip("CR", crCount, currentModality == "CR", Palette.GREEN_TEXT, "#12291C", "#2EA043") {
+        addChip("CR", crCount, currentModality == "CR", Palette.GREEN_TEXT, Palette.GREEN_SOFT_BG, "#2EA043") {
             currentModality = if (currentModality == "CR") "ALL" else "CR"; updateSelectorLabels(); renderCases()
         }
         addChip("صبغة", contrastCount, currentSpecialFilter == "CONTRAST", Palette.AMBER_TEXT, Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER) {
@@ -1301,10 +1310,15 @@ class MainActivity : AppCompatActivity() {
         val (dialog, container) = createBottomSheet("إعدادات التطبيق والشيفت")
 
         container.addView(makeSheetOptionRow(
+            "فاحص نواقص اللينكات والشكوى", "مراجعة الحالات المؤكدة لاكتشاف أي لينك PACS أو شكوى ناقصة", iconKind = "info",
+            iconColor = Palette.RED_TEXT, trailingText = "فحص", trailingBg = Palette.RED_SOFT_BG, trailingColor = Palette.RED_TEXT
+        ) { dialog.dismiss(); showMissingAuditSheet() })
+
+        container.addView(makeSheetOptionRow(
             "وضع الشيفت المباشر", "فحص الحالات الجديدة كل دقيقة", iconKind = "refresh",
             iconColor = if (liveShift) Palette.GREEN_TEXT else Palette.TEXT_SECONDARY,
             trailingText = if (liveShift) "شغال" else "متوقف",
-            trailingBg = if (liveShift) "#12291C" else Palette.SURFACE_ELEV,
+            trailingBg = if (liveShift) Palette.GREEN_SOFT_BG else Palette.SURFACE_ELEV,
             trailingColor = if (liveShift) Palette.GREEN_TEXT else Palette.TEXT_SECONDARY
         ) { toggleLiveShift(!liveShift); dialog.dismiss() })
 
@@ -1381,6 +1395,216 @@ class MainActivity : AppCompatActivity() {
             iconColor = Palette.BLUE_TEXT, trailingText = "فتح"
         ) { dialog.dismiss(); showBackupRestoreSheet() })
 
+        dialog.show()
+    }
+
+    // --- فاحص نواقص اللينكات والشكوى (Missing Links & Notes Check) ---
+    private fun showMissingAuditSheet() {
+        val dateStr = selectedDateStr()
+        val (dialog, container) = createBottomSheet("فاحص النواقص — $dateStr", "مراجعة الحالات المؤكدة (لينك PACS والشكوى)")
+
+        val statusTv = TextView(this).apply {
+            text = "جاري تحميل الحالات المؤكدة..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 12.5f
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            progressTintList = ColorStateList.valueOf(Color.parseColor(Palette.BLUE))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor(Palette.BORDER))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { bottomMargin = dp(10) }
+        }
+
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+
+        val resultsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        container.addView(statusTv)
+        container.addView(bar)
+        container.addView(filterRow)
+        container.addView(resultsBox)
+
+        var activeFilter = "ALL" // ALL, LINK, NOTE
+        val auditItems = mutableListOf<AuditItem>()
+
+        fun renderAuditResults() {
+            resultsBox.removeAllViews()
+            filterRow.removeAllViews()
+
+            val missingLinksCount = auditItems.count { it.missingLink }
+            val missingNotesCount = auditItems.count { it.missingNote }
+
+            fun addTab(key: String, label: String, count: Int) {
+                val selected = activeFilter == key
+                filterRow.addView(
+                    makeChip(
+                        text = "$label ($count)",
+                        bgHex = if (selected) Palette.BLUE_SOFT_BG else Palette.SURFACE_ALT,
+                        strokeHex = if (selected) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
+                        textHex = if (selected) Palette.BLUE_TEXT else Palette.TEXT_SECONDARY,
+                        textSizeSp = 11f,
+                        padHDp = 6,
+                        padVDp = 6,
+                        radiusDp = 8f
+                    ).root.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+                        setOnClickListener { activeFilter = key; renderAuditResults() }
+                    }
+                )
+            }
+            addTab("ALL", "الكل", auditItems.size)
+            addTab("LINK", "ناقص لينك", missingLinksCount)
+            addTab("NOTE", "ناقص شكوى", missingNotesCount)
+
+            val shown = auditItems.filter {
+                when (activeFilter) {
+                    "LINK" -> it.missingLink
+                    "NOTE" -> it.missingNote
+                    else -> true
+                }
+            }
+
+            if (shown.isEmpty()) {
+                resultsBox.addView(TextView(this).apply {
+                    text = if (auditItems.isEmpty()) "✅ ممتاز! كل الحالات المؤكدة مكتملة (لينك + شكوى)" else "لا توجد نواقص في هذا القسم"
+                    setTextColor(Color.parseColor(Palette.GREEN_TEXT))
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    background = roundedBg(Palette.GREEN_SOFT_BG, 10f, Palette.GREEN, 1)
+                    setPadding(dp(12), dp(16), dp(12), dp(16))
+                })
+                return
+            }
+
+            for (item in shown) {
+                val c = item.case
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                }
+
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                }
+                col.addView(TextView(this).apply {
+                    text = "${c.patientName} (${c.patientId})"
+                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                col.addView(TextView(this).apply {
+                    text = "[${c.modality}] ${c.examName}"
+                    setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                    textSize = 11.5f
+                })
+
+                val tagsRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+                }
+                if (item.missingLink) {
+                    tagsRow.addView(TextView(this).apply {
+                        text = "ناقص لينك"
+                        setTextColor(Color.parseColor(Palette.RED_TEXT))
+                        textSize = 10f
+                        typeface = Typeface.DEFAULT_BOLD
+                        background = roundedBg(Palette.RED_SOFT_BG, 5f)
+                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) }
+                    })
+                }
+                if (item.missingNote) {
+                    tagsRow.addView(TextView(this).apply {
+                        text = "ناقص شكوى"
+                        setTextColor(Color.parseColor(Palette.AMBER_TEXT))
+                        textSize = 10f
+                        typeface = Typeface.DEFAULT_BOLD
+                        background = roundedBg(Palette.AMBER_SOFT_BG, 5f)
+                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                    })
+                }
+                col.addView(tagsRow)
+
+                val openBtn = makeChip("تعديل", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, "edit", 11, 11f, 8, 6, 7f).root.apply {
+                    setOnClickListener {
+                        dialog.dismiss()
+                        val url = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"
+                        openInternalWeb(url, "النفيس — ${c.patientId}")
+                    }
+                }
+
+                row.addView(col)
+                row.addView(openBtn)
+                resultsBox.addView(row)
+            }
+        }
+
+        val auditJob = uiScope.launch {
+            try {
+                val confirmedCases = if (currentStatus == 1 && allCases.isNotEmpty()) {
+                    allCases
+                } else {
+                    repo.fetchCases(status = 1, dateStr = dateStr)
+                }.filter { !it.isContrastAmpoule }
+
+                if (confirmedCases.isEmpty()) {
+                    bar.visibility = View.GONE
+                    statusTv.text = "لا توجد حالات مؤكدة في هذا التاريخ لفحصها."
+                    return@launch
+                }
+
+                bar.isIndeterminate = false
+                bar.max = confirmedCases.size
+                bar.progress = 0
+
+                for ((idx, c) in confirmedCases.withIndex()) {
+                    statusTv.text = "جاري الفحص: ${idx + 1} من ${confirmedCases.size} (${c.patientName})"
+                    val d = try {
+                        repo.fetchCaseDetails(c.orderId, c.editUrl)
+                    } catch (_: SessionExpiredException) {
+                        dialog.dismiss()
+                        markSessionExpired()
+                        return@launch
+                    } catch (_: Exception) {
+                        CaseDetails()
+                    }
+                    val missingLink = d.shareLink.isNullOrBlank()
+                    val missingNote = d.visitNote.isNullOrBlank()
+                    if (missingLink || missingNote) {
+                        auditItems.add(AuditItem(c, missingLink, missingNote))
+                    }
+                    bar.progress = idx + 1
+                }
+
+                bar.visibility = View.GONE
+                statusTv.text = "تم فحص ${confirmedCases.size} حالة مؤكدة — النواقص: ${auditItems.size}"
+                filterRow.visibility = View.VISIBLE
+                renderAuditResults()
+            } catch (_: SessionExpiredException) {
+                dialog.dismiss()
+                markSessionExpired()
+            } catch (e: Exception) {
+                if (e !is CancellationException) {
+                    bar.visibility = View.GONE
+                    statusTv.text = "حدث خطأ أثناء الفحص: ${e.message}"
+                }
+            }
+        }
+
+        dialog.setOnDismissListener { auditJob.cancel() }
         dialog.show()
     }
 
@@ -1973,7 +2197,6 @@ class MainActivity : AppCompatActivity() {
                 appendLine("${rlm}إجمالي المرضى: ${b(uniquePatients.toString())}")
                 appendLine("────────────────")
 
-                // 1. إجمالي MRI (الفحوصات + أمبولات الصبغة) + تفصيل فحوصاته
                 if (!hideZeros || mriAll.isNotEmpty()) {
                     val ampPart = if (mriAmpoules > 0) " [فحوصات: ${mriScans.size} + أمبولات: $mriAmpoules]" else ""
                     val detail = if (showContrastBreakdown) " (صبغة: $mriContrast | بدون: $mriPlain)" else ""
@@ -1981,7 +2204,6 @@ class MainActivity : AppCompatActivity() {
                     appendExamBreakdown(mriScans)
                 }
 
-                // 2. إجمالي CT (الفحوصات + أمبولات الصبغة) + تفصيل فحوصاته
                 if (!hideZeros || ctAll.isNotEmpty()) {
                     val ampPart = if (ctAmpoules > 0) " [فحوصات: ${ctScans.size} + أمبولات: $ctAmpoules]" else ""
                     val detail = if (showContrastBreakdown) " (صبغة: $ctContrast | بدون: $ctPlain)" else ""
@@ -1989,7 +2211,6 @@ class MainActivity : AppCompatActivity() {
                     appendExamBreakdown(ctScans)
                 }
 
-                // 3. إجمالي CR (الفحوصات + أمبولات إن وجدت) + تفصيل فحوصاته
                 if (!hideZeros || crAll.isNotEmpty()) {
                     val ampPart = if (crAmpoules > 0) " [فحوصات: ${crScans.size} + أمبولات: $crAmpoules]" else ""
                     appendLine("${rlm}🦴 ${b("إجمالي العادية (CR): ${crAll.size}")}$ampPart")
@@ -2211,6 +2432,19 @@ class MainActivity : AppCompatActivity() {
                 offlineBanner.visibility = View.GONE
                 saveOfflineCache(dateStr, currentStatus, allCases)
 
+                // تحديد الحالات الجديدة (NEW) مقارنة بآخر تحميل لهذا التاريخ والحالة
+                val seenKey = "ui_seen_${dateStr}_$currentStatus"
+                val prevSeen = prefs.getStringSet(seenKey, null)
+                val currentIds = allCases.map { it.orderId }.toSet()
+                newlyArrivedOrderIds.clear()
+                if (prevSeen != null) {
+                    newlyArrivedOrderIds.addAll(currentIds.filter { !prevSeen.contains(it) })
+                }
+                if (currentIds.isNotEmpty()) {
+                    val merged = (prevSeen ?: emptySet()) + currentIds
+                    prefs.edit().putStringSet(seenKey, merged).apply()
+                }
+
                 if (currentStatus == 1) prefs.edit().putInt("count_confirmed_$dateStr", allCases.size).apply()
                 else if (currentStatus == 2) prefs.edit().putInt("count_pending_$dateStr", allCases.size).apply()
                 updateProgressUI()
@@ -2257,7 +2491,7 @@ class MainActivity : AppCompatActivity() {
         val (modBg, modText) = when (c.modality) {
             "CT" -> Palette.BLUE_SOFT_BG to Palette.BLUE_TEXT
             "MRI" -> Palette.PURPLE_SOFT_BG to Palette.PURPLE_TEXT
-            "CR" -> "#12291C" to Palette.GREEN_TEXT
+            "CR" -> Palette.GREEN_SOFT_BG to Palette.GREEN_TEXT
             else -> Palette.SURFACE_ELEV to Palette.TEXT_SECONDARY
         }
         fun addBadge(txt: String, bgHex: String, txtHex: String, ltr: Boolean = false) {
@@ -2267,6 +2501,9 @@ class MainActivity : AppCompatActivity() {
                 background = roundedBg(bgHex, 6f); setPadding(dp(6), dp(2), dp(6), dp(2))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
             })
+        }
+        if (newlyArrivedOrderIds.contains(c.orderId)) {
+            addBadge("جديد", Palette.GREEN, "#FFFFFF")
         }
         addBadge(c.modality, modBg, modText, ltr = true)
         if (c.isContrast) addBadge("صبغة", Palette.AMBER_SOFT_BG, Palette.AMBER_TEXT)
@@ -2317,6 +2554,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // حساب الأجهزة المختلفة لكل مريض من إجمالي حالات اليوم (لشارة Multi-Modality)
+        val allModalitiesByPatient = allCases
+            .filter { !it.isContrastAmpoule && it.modality != "OTHER" }
+            .groupBy { it.patientId }
+            .mapValues { entry -> entry.value.map { it.modality }.distinct() }
+
         val groupedEntries = filtered.groupBy { it.patientId }.entries.sortedByDescending { pinnedMap.containsKey(it.key) }
 
         for ((patientId, patientCases) in groupedEntries) {
@@ -2325,10 +2568,25 @@ class MainActivity : AppCompatActivity() {
             val isPinned = pinReason != null
             val hasContrast = patientCases.any { it.isContrast }
             val hasEmergency = patientCases.any { it.isEmergency }
+            val hasNewCase = patientCases.any { newlyArrivedOrderIds.contains(it.orderId) }
+            val distinctModalities = allModalitiesByPatient[patientId].orEmpty()
+            val isMultiModality = distinctModalities.size > 1
 
             val cardBg = when { hasEmergency -> Palette.RED_SOFT_BG; hasContrast -> Palette.AMBER_SOFT_BG; isPinned -> Palette.PIN_BG; else -> surfaceHex }
-            val cardBorder = when { hasEmergency -> Palette.RED_SOFT_BORDER; hasContrast -> Palette.AMBER_SOFT_BORDER; isPinned -> Palette.PIN_BORDER; else -> Palette.BORDER }
-            val accentStripe = when { hasEmergency -> Palette.RED; hasContrast -> Palette.AMBER; isPinned -> Palette.PIN_BORDER; else -> Palette.BLUE }
+            val cardBorder = when {
+                hasEmergency -> Palette.RED_SOFT_BORDER
+                hasNewCase -> Palette.GREEN
+                hasContrast -> Palette.AMBER_SOFT_BORDER
+                isPinned -> Palette.PIN_BORDER
+                else -> Palette.BORDER
+            }
+            val accentStripe = when {
+                hasEmergency -> Palette.RED
+                hasNewCase -> Palette.GREEN_TEXT
+                hasContrast -> Palette.AMBER
+                isPinned -> Palette.PIN_BORDER
+                else -> Palette.BLUE
+            }
 
             val cardOuter = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2361,7 +2619,31 @@ class MainActivity : AppCompatActivity() {
                 background = roundedBg(Palette.BLUE_SOFT_BG, 6f); setPadding(dp(6), dp(2), dp(6), dp(2))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
             })
-            if (isCompact) {
+
+            if (hasNewCase) {
+                metaRow.addView(TextView(this).apply {
+                    text = "جديد"
+                    setTextColor(Color.WHITE)
+                    textSize = 10f
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = roundedBg(Palette.GREEN, 6f)
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
+                })
+            }
+
+            if (isMultiModality) {
+                metaRow.addView(TextView(this).apply {
+                    text = distinctModalities.joinToString(" + ")
+                    setTextColor(Color.parseColor(Palette.PURPLE_TEXT))
+                    textSize = 10f
+                    typeface = Typeface.DEFAULT_BOLD
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    background = roundedBg(Palette.PURPLE_SOFT_BG, 6f, Palette.PURPLE_SOFT_BORDER, 1)
+                    setPadding(dp(6), dp(1), dp(6), dp(1))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
+                })
+            } else if (isCompact) {
                 metaRow.addView(TextView(this).apply {
                     text = patientCases.joinToString(" • ") { it.modality }.take(20)
                     setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 10.5f
