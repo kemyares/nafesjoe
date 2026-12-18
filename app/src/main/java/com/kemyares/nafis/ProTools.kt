@@ -1,0 +1,470 @@
+package com.kemyares.nafis
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+object ProTools {
+
+    private val pingClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+
+    private fun roundedBg(ctx: Context, fillHex: String, radiusDp: Float = 10f, strokeHex: String? = null): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * ctx.resources.displayMetrics.density
+            setColor(Color.parseColor(fillHex))
+            if (strokeHex != null) setStroke(dp(ctx, 1).coerceAtLeast(1), Color.parseColor(strokeHex))
+        }
+    }
+
+    private fun createSheet(ctx: Context, title: String, subtitle: String? = null): Pair<BottomSheetDialog, LinearLayout> {
+        val dialog = BottomSheetDialog(ctx)
+        val density = ctx.resources.displayMetrics.density
+        val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false }
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                val r = 18f * density
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(Color.parseColor("#161B22"))
+            }
+            setPadding(dp(ctx, 16), dp(ctx, 10), dp(ctx, 16), dp(ctx, 18))
+        }
+        box.addView(View(ctx).apply {
+            background = roundedBg(ctx, "#3B4452", 3f)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(ctx, 10)
+            }
+        })
+        box.addView(TextView(ctx).apply {
+            text = title
+            setTextColor(Color.parseColor("#F0F6FC"))
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        if (!subtitle.isNullOrBlank()) {
+            box.addView(TextView(ctx).apply {
+                text = subtitle
+                setTextColor(Color.parseColor("#8B949E"))
+                textSize = 11.5f
+                setPadding(0, dp(ctx, 2), 0, dp(ctx, 10))
+            })
+        } else {
+            box.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, dp(ctx, 10)) })
+        }
+        scroll.addView(box)
+        dialog.setContentView(scroll)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        return dialog to box
+    }
+
+    // --- 1. مؤشر حالة السيرفرات (Server Status) ---
+    data class PingResult(val ok: Boolean, val ms: Long, val code: Int)
+
+    private suspend fun pingUrl(url: String): PingResult = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val req = Request.Builder().url(url).head().build()
+            pingClient.newCall(req).execute().use { res ->
+                val elapsed = System.currentTimeMillis() - start
+                PingResult(ok = res.code in 200..499, ms = elapsed, code = res.code)
+            }
+        } catch (_: Exception) {
+            try {
+                val req = Request.Builder().url(url).get().build()
+                pingClient.newCall(req).execute().use { res ->
+                    val elapsed = System.currentTimeMillis() - start
+                    PingResult(ok = res.code in 200..499, ms = elapsed, code = res.code)
+                }
+            } catch (_: Exception) {
+                PingResult(ok = false, ms = System.currentTimeMillis() - start, code = 0)
+            }
+        }
+    }
+
+    fun showServerStatusSheet(ctx: Context, scope: CoroutineScope) {
+        val (dialog, box) = createSheet(ctx, "حالة السيرفرات وسرعة الاستجابة", "اختبار مباشر لاتصال النفيس والـ PACS")
+
+        fun makeServerRow(name: String): Pair<LinearLayout, TextView> {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+                setPadding(dp(ctx, 12), dp(ctx, 12), dp(ctx, 12), dp(ctx, 12))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(ctx, 8)
+                }
+            }
+            row.addView(TextView(ctx).apply {
+                text = name
+                setTextColor(Color.parseColor("#F0F6FC"))
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val statusTv = TextView(ctx).apply {
+                text = "جاري الفحص..."
+                setTextColor(Color.parseColor("#8B949E"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            row.addView(statusTv)
+            return row to statusTv
+        }
+
+        val (nafisRow, nafisTv) = makeServerRow("سيرفر النفيس (omega.alnafis.com)")
+        val (pacsRow, pacsTv) = makeServerRow("سيرفر PACS (pacs.omegascaneg.com)")
+        box.addView(nafisRow)
+        box.addView(pacsRow)
+
+        fun applyStatus(tv: TextView, res: PingResult) {
+            when {
+                !res.ok -> {
+                    tv.text = "🔴 غير متصل"
+                    tv.setTextColor(Color.parseColor("#FF9492"))
+                }
+                res.ms <= 800 -> {
+                    tv.text = "🟢 ممتاز (${res.ms} ms)"
+                    tv.setTextColor(Color.parseColor("#56D364"))
+                }
+                res.ms <= 2000 -> {
+                    tv.text = "🟡 متوسط (${res.ms} ms)"
+                    tv.setTextColor(Color.parseColor("#F2CC60"))
+                }
+                else -> {
+                    tv.text = "🟠 بطيء (${res.ms} ms)"
+                    tv.setTextColor(Color.parseColor("#FF9492"))
+                }
+            }
+        }
+
+        fun runChecks() {
+            nafisTv.text = "جاري الفحص..."; nafisTv.setTextColor(Color.parseColor("#8B949E"))
+            pacsTv.text = "جاري الفحص..."; pacsTv.setTextColor(Color.parseColor("#8B949E"))
+            scope.launch {
+                val r1 = pingUrl("https://omega.alnafis.com")
+                applyStatus(nafisTv, r1)
+            }
+            scope.launch {
+                val r2 = pingUrl("https://pacs.omegascaneg.com")
+                applyStatus(pacsTv, r2)
+            }
+        }
+
+        val retestBtn = TextView(ctx).apply {
+            text = "🔄 إعادة الفحص"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(ctx, "#1F6FEB", 9f)
+            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(ctx, 4)
+            }
+            setOnClickListener { runChecks() }
+        }
+        box.addView(retestBtn)
+
+        runChecks()
+        dialog.show()
+    }
+
+    // --- 2. تصدير التقرير كصورة احترافية (Report Card Image) ---
+    fun shareReportAsImage(ctx: Context, title: String, subtitle: String, bodyText: String) {
+        try {
+            val cleanBody = bodyText.replace("*", "").replace("\u200F", "")
+            val width = 1080
+            val pad = 64
+            val contentWidth = width - pad * 2
+
+            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#F0F6FC")
+                textSize = 36f
+                typeface = Typeface.DEFAULT
+            }
+
+            val bodyLayout = StaticLayout.Builder
+                .obtain(cleanBody, 0, cleanBody.length, bodyPaint, contentWidth - 48)
+                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setLineSpacing(14f, 1.0f)
+                .setIncludePad(true)
+                .build()
+
+            val headerHeight = 190
+            val footerHeight = 90
+            val cardTop = headerHeight + 20
+            val cardHeight = bodyLayout.height + 76
+            val totalHeight = cardTop + cardHeight + footerHeight
+
+            val bmp = Bitmap.createBitmap(width, totalHeight, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+
+            // خلفية داكنة فاخرة
+            canvas.drawColor(Color.parseColor("#0D1117"))
+
+            // شريط علوي أزرق رفيع
+            val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1F6FEB") }
+            canvas.drawRect(0f, 0f, width.toFloat(), 14f, accentPaint)
+
+            // العنوان والتاريخ
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#F0F6FC")
+                textSize = 48f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#79C0FF")
+                textSize = 30f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText(title, (width - pad).toFloat(), 96f, titlePaint)
+            canvas.drawText(subtitle, (width - pad).toFloat(), 148f, subPaint)
+
+            // كارت المحتوى
+            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#161B22") }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#2B333E")
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+            }
+            val rect = RectF(pad.toFloat(), cardTop.toFloat(), (width - pad).toFloat(), (cardTop + cardHeight).toFloat())
+            canvas.drawRoundRect(rect, 28f, 28f, cardPaint)
+            canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
+
+            // رسم نص التقرير
+            canvas.save()
+            canvas.translate((pad + 24).toFloat(), (cardTop + 38).toFloat())
+            bodyLayout.draw(canvas)
+            canvas.restore()
+
+            // تذييل احترافي
+            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#6E7681")
+                textSize = 26f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Nafis Monitor • Radiology Department", width / 2f, (totalHeight - 34).toFloat(), footerPaint)
+
+            val dir = File(ctx.cacheDir, "reports").apply { mkdirs() }
+            val outFile = File(dir, "nafis_report_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(shareIntent, "مشاركة صورة التقرير"))
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "خطأ في إنشاء الصورة: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // --- 3. رسوم بيانية بسيطة للأجهزة وأوقات الذروة ---
+    fun showAnalyticsChartsSheet(ctx: Context, prefs: SharedPreferences, todayCases: List<RadiationCase>) {
+        val (dialog, box) = createSheet(ctx, "رسوم بيانية — الأجهزة وأيام الذروة", "تحليل توزيع الأجهزة اليوم وأكتر أيام الأسبوع زحمة")
+
+        // قسم 1: توزيع أجهزة اليوم
+        box.addView(TextView(ctx).apply {
+            text = "📊 توزيع الأجهزة (الحالات المعروضة حاليًا)"
+            setTextColor(Color.parseColor("#F0F6FC"))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(ctx, 8))
+        })
+
+        val scans = todayCases.filter { !it.isContrastAmpoule }
+        val total = scans.size.coerceAtLeast(1)
+        val mods = listOf(
+            Triple("MRI (رنين)", scans.count { it.modality == "MRI" }, "#C9A7FF"),
+            Triple("CT (مقطعية)", scans.count { it.modality == "CT" }, "#79C0FF"),
+            Triple("CR (عادية)", scans.count { it.modality == "CR" }, "#56D364")
+        )
+
+        val modCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 12)
+            }
+        }
+
+        for ((label, count, colorHex) in mods) {
+            val pct = if (scans.isEmpty()) 0 else (count * 100) / total
+            val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            header.addView(TextView(ctx).apply {
+                text = label
+                setTextColor(Color.parseColor("#F0F6FC"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            header.addView(TextView(ctx).apply {
+                text = "$count ($pct%)"
+                setTextColor(Color.parseColor(colorHex))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            modCard.addView(header)
+            modCard.addView(ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = pct
+                progressTintList = ColorStateList.valueOf(Color.parseColor(colorHex))
+                progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B333E"))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 6)).apply {
+                    topMargin = dp(ctx, 4); bottomMargin = dp(ctx, 9)
+                }
+            })
+        }
+        box.addView(modCard)
+
+        // قسم 2: أكثر أيام الأسبوع زحمة (من سجل البونص المحفوظ)
+        box.addView(TextView(ctx).apply {
+            text = "🔥 أكثر أيام الأسبوع زحمة (من السجل المحفوظ)"
+            setTextColor(Color.parseColor("#F0F6FC"))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(ctx, 8))
+        })
+
+        val dayTotals = IntArray(8)
+        val dayCounts = IntArray(8)
+        val sdf = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
+        val rawHistory = prefs.getString("bonus_history_json", "{}").orEmpty()
+        try {
+            val obj = JSONObject(rawHistory)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val dateKey = keys.next()
+                val item = obj.optJSONObject(dateKey) ?: continue
+                val summary = item.optString("summary", "")
+                val totalDayCases = Regex("""(\d+)""").findAll(summary).sumOf { it.value.toIntOrNull() ?: 0 }
+                val date = sdf.parse(dateKey) ?: continue
+                val cal = Calendar.getInstance().apply { time = date }
+                val dow = cal.get(Calendar.DAY_OF_WEEK)
+                dayTotals[dow] += totalDayCases
+                dayCounts[dow] += 1
+            }
+        } catch (_: Exception) {
+        }
+
+        val dayNames = listOf(
+            Calendar.SATURDAY to "السبت",
+            Calendar.SUNDAY to "الأحد",
+            Calendar.MONDAY to "الاثنين",
+            Calendar.TUESDAY to "الثلاثاء",
+            Calendar.WEDNESDAY to "الأربعاء",
+            Calendar.THURSDAY to "الخميس",
+            Calendar.FRIDAY to "الجمعة"
+        )
+
+        val avgList = dayNames.map { (dow, name) ->
+            val avg = if (dayCounts[dow] > 0) dayTotals[dow] / dayCounts[dow] else 0
+            name to avg
+        }
+        val maxAvg = avgList.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+
+        val peakCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+        }
+
+        if (avgList.all { it.second == 0 }) {
+            peakCard.addView(TextView(ctx).apply {
+                text = "احفظ أيامك في (حاسبة البونص ← حفظ في الشهر) عشان يظهرلك رسم بياني لأكتر أيام الأسبوع زحمة."
+                setTextColor(Color.parseColor("#8B949E"))
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(ctx, 8), dp(ctx, 12), dp(ctx, 8), dp(ctx, 12))
+            })
+        } else {
+            for ((name, avg) in avgList) {
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(ctx, 6)
+                    }
+                }
+                row.addView(TextView(ctx).apply {
+                    text = name
+                    setTextColor(Color.parseColor("#F0F6FC"))
+                    textSize = 11.5f
+                    layoutParams = LinearLayout.LayoutParams(dp(ctx, 62), ViewGroup.LayoutParams.WRAP_CONTENT)
+                })
+                row.addView(ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = maxAvg
+                    progress = avg
+                    progressTintList = ColorStateList.valueOf(Color.parseColor(if (avg == maxAvg) "#F2CC60" else "#1F6FEB"))
+                    progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B333E"))
+                    layoutParams = LinearLayout.LayoutParams(0, dp(ctx, 7), 1f).apply { marginEnd = dp(ctx, 8) }
+                })
+                row.addView(TextView(ctx).apply {
+                    text = if (avg > 0) "$avg حالة" else "—"
+                    setTextColor(Color.parseColor(if (avg == maxAvg) "#F2CC60" else "#8B949E"))
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    layoutParams = LinearLayout.LayoutParams(dp(ctx, 48), ViewGroup.LayoutParams.WRAP_CONTENT)
+                })
+                peakCard.addView(row)
+            }
+        }
+        box.addView(peakCard)
+
+        dialog.show()
+    }
+}
