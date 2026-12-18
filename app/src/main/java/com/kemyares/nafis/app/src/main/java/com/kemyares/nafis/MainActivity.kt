@@ -1310,6 +1310,21 @@ class MainActivity : AppCompatActivity() {
         val (dialog, container) = createBottomSheet("إعدادات التطبيق والشيفت")
 
         container.addView(makeSheetOptionRow(
+            "حاسبة البونص والسجل الشهري", "حساب بونص اليوم، قواعد الأجهزة، الحالات الخاصة، وسجل الشهر", iconKind = "report",
+            iconColor = Palette.GREEN_TEXT, trailingText = "فتح", trailingBg = Palette.GREEN_SOFT_BG, trailingColor = Palette.GREEN_TEXT
+        ) {
+            dialog.dismiss()
+            BonusManager.showBonusSheet(
+                ctx = this,
+                prefs = prefs,
+                cases = allCases,
+                dateStr = selectedDateStr(),
+                onSendWhatsApp = { msg -> sendViaWhatsApp(msg) },
+                onCopy = { txt -> copyToClipboard("BonusReport", txt) }
+            )
+        })
+
+        container.addView(makeSheetOptionRow(
             "فاحص نواقص اللينكات والشكوى", "مراجعة الحالات المؤكدة لاكتشاف أي لينك PACS أو شكوى ناقصة", iconKind = "info",
             iconColor = Palette.RED_TEXT, trailingText = "فحص", trailingBg = Palette.RED_SOFT_BG, trailingColor = Palette.RED_TEXT
         ) { dialog.dismiss(); showMissingAuditSheet() })
@@ -1391,14 +1406,13 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
-            "نسخ احتياطي واستعادة (Backup)", "حفظ أو استرجاع الدبابيس والإعدادات والقوالب", iconKind = "copy",
+            "نسخ احتياطي واستعادة (Backup)", "حفظ أو استرجاع الدبابيس والإعدادات والقوالب والبونص", iconKind = "copy",
             iconColor = Palette.BLUE_TEXT, trailingText = "فتح"
         ) { dialog.dismiss(); showBackupRestoreSheet() })
 
         dialog.show()
     }
 
-    // --- فاحص نواقص اللينكات والشكوى (Missing Links & Notes Check) ---
     private fun showMissingAuditSheet() {
         val dateStr = selectedDateStr()
         val (dialog, container) = createBottomSheet("فاحص النواقص — $dateStr", "مراجعة الحالات المؤكدة (لينك PACS والشكوى)")
@@ -1432,7 +1446,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(filterRow)
         container.addView(resultsBox)
 
-        var activeFilter = "ALL" // ALL, LINK, NOTE
+        var activeFilter = "ALL"
         val auditItems = mutableListOf<AuditItem>()
 
         fun renderAuditResults() {
@@ -1888,8 +1902,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBackupRestoreSheet() {
-        val (dialog, container) = createBottomSheet("النسخ الاحتياطي والاستعادة", "حفظ الدبابيس والإعدادات والقوالب ككود JSON")
-        container.addView(makeSheetOptionRow("نسخ النسخة الاحتياطية (تصدير)", "ينسخ كل إعداداتك ودبابيسك للحافظة", iconKind = "copy", iconColor = Palette.GREEN_TEXT) {
+        val (dialog, container) = createBottomSheet("النسخ الاحتياطي والاستعادة", "حفظ الدبابيس والإعدادات والقوالب والبونص ككود JSON")
+        container.addView(makeSheetOptionRow("نسخ النسخة الاحتياطية (تصدير)", "ينسخ كل إعداداتك ودبابيسك وسجل البونص للحافظة", iconKind = "copy", iconColor = Palette.GREEN_TEXT) {
             val obj = JSONObject().apply {
                 put("pinned_patients_json", prefs.getString("pinned_patients_json", "{}"))
                 put("notify_modality", prefs.getString("notify_modality", "ALL"))
@@ -1908,6 +1922,7 @@ class MainActivity : AppCompatActivity() {
                 put("rep_ampoules", prefs.getBoolean("rep_ampoules", true))
                 put("rep_signature", prefs.getString("rep_signature", ""))
             }
+            BonusManager.exportToJson(prefs, obj)
             copyToClipboard("NafisBackup", obj.toString())
             Toast.makeText(this, "تم نسخ النسخة الاحتياطية للحافظة", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
@@ -1946,6 +1961,7 @@ class MainActivity : AppCompatActivity() {
                             .putBoolean("rep_ampoules", obj.optBoolean("rep_ampoules", true))
                             .putString("rep_signature", obj.optString("rep_signature", ""))
                             .apply()
+                        BonusManager.importFromJson(prefs, obj)
                         Toast.makeText(this, "تمت الاستعادة بنجاح", Toast.LENGTH_SHORT).show()
                         recreate()
                     } catch (_: Exception) {
@@ -2432,7 +2448,6 @@ class MainActivity : AppCompatActivity() {
                 offlineBanner.visibility = View.GONE
                 saveOfflineCache(dateStr, currentStatus, allCases)
 
-                // تحديد الحالات الجديدة (NEW) مقارنة بآخر تحميل لهذا التاريخ والحالة
                 val seenKey = "ui_seen_${dateStr}_$currentStatus"
                 val prevSeen = prefs.getStringSet(seenKey, null)
                 val currentIds = allCases.map { it.orderId }.toSet()
@@ -2554,7 +2569,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // حساب الأجهزة المختلفة لكل مريض من إجمالي حالات اليوم (لشارة Multi-Modality)
         val allModalitiesByPatient = allCases
             .filter { !it.isContrastAmpoule && it.modality != "OTHER" }
             .groupBy { it.patientId }
