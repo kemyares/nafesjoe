@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_ct"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_view"
+        android:shortcutShortLabel="حالات CT"
+        android:shortcutLongLabel="فتح حالات الأشعة المقطعية CT">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kemyares.nafis"
+            android:targetClass="com.kemyares.nafis.MainActivity">
+            <extra android:name="shortcut_action" android:value="filter_ct" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="toggle_shift"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_popup_sync"
+        android:shortcutShortLabel="الشيفت المباشر"
+        android:shortcutLongLabel="تشغيل أو إيقاف وضع الشيفت المباشر">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kemyares.nafis"
+            android:targetClass="com.kemyares.nafis.MainActivity">
+            <extra android:name="shortcut_action" android:value="toggle_shift" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_report"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_agenda"
+        android:shortcutShortLabel="تقرير الشيفت"
+        android:shortcutLongLabel="فتح تقرير الشيفت اليومي">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kemyares.nafis"
+            android:targetClass="com.kemyares.nafis.MainActivity">
+            <extra android:name="shortcut_action" android:value="open_report" />
+        </intent>
+    </shortcut>
+</shortcuts>
