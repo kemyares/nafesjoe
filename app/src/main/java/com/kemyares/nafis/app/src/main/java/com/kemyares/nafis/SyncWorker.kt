@@ -21,6 +21,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         return try {
             val repo = NafisRepository { cookie }
             val cases = repo.fetchCases(status = 2, dateStr = repo.todayDateStr())
+
+            if (prefs.getBoolean("session_expired", false)) {
+                prefs.edit().putBoolean("session_expired", false).apply()
+            }
+
             if (cases.isEmpty()) return Result.success()
 
             val seenIds = prefs.getStringSet("seen_order_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -42,7 +47,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 .apply()
 
             Result.success()
-        } catch (e: Exception) {
+        } catch (_: SessionExpiredException) {
+            if (!prefs.getBoolean("session_expired", false)) {
+                prefs.edit().putBoolean("session_expired", true).apply()
+                NotificationHelper.showSessionExpiredNotification(applicationContext)
+            }
+            Result.success()
+        } catch (_: Exception) {
             Result.retry()
         }
     }
