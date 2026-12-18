@@ -2,6 +2,8 @@ package com.kemyares.nafis
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,16 +15,24 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -37,6 +47,9 @@ import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
@@ -46,15 +59,30 @@ class MainActivity : AppCompatActivity() {
 
     private var allCases: List<RadiationCase> = emptyList()
     private var currentModality = "ALL"
-    private var currentStatus = 2 // 2 = غير مؤكدة (حالات جديدة)
-    private var currentDaysAgo = 0 // 0 = اليوم، 1 = أمس
+    private var currentStatus = 2 // 2 = جديدة (غير مؤكدة)
+    private var selectedCal: Calendar = Calendar.getInstance()
+    private var searchQuery = ""
+    private var isPacsWebMode = false
 
     private lateinit var casesContainer: LinearLayout
-    private lateinit var statusText: TextView
+    private lateinit var statsText: TextView
+    private lateinit var dateBtn: Button
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var webView: WebView
     private lateinit var webContainer: LinearLayout
+    private lateinit var webActionBtn: Button
     private lateinit var mainPanel: LinearLayout
+
+    // تحديث تلقائي كل 60 ثانية أثناء فتح التطبيق
+    private val autoRefreshHandler = Handler(Looper.getMainLooper())
+    private val autoRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (mainPanel.visibility == View.VISIBLE && !prefs.getString("session_cookie", "").isNullOrBlank()) {
+                loadCases(silent = true)
+            }
+            autoRefreshHandler.postDelayed(this, 60_000L)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,20 +113,31 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setPadding(24, 32, 24, 16)
+            setPadding(20, 28, 20, 12)
         }
 
+        // 1. الشريط العلوي: العنوان + الإعدادات + تسجيل الدخول
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        statusText = TextView(this).apply {
-            text = "حالات جديدة (غير مؤكدة)"
+        val appTitle = TextView(this).apply {
+            text = "Nafis Monitor"
             setTextColor(Color.WHITE)
-            textSize = 17f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val settingsBtn = Button(this).apply {
+            text = "⚙️"
+            setBackgroundColor(Color.parseColor("#2A2A2A"))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = 8
+            }
+            setOnClickListener { showSettingsDialog() }
         }
 
         val loginBtn = Button(this).apply {
@@ -108,66 +147,148 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showLoginWebView() }
         }
 
-        headerRow.addView(statusText)
+        headerRow.addView(appTitle)
+        headerRow.addView(settingsBtn)
         headerRow.addView(loginBtn)
         mainPanel.addView(headerRow)
 
-        // صف اختيار الحالة (جديدة / مؤكدة / الكل) + اليوم/أمس
-        val statusRow = LinearLayout(this).apply {
+        // 2. صف التاريخ: سهم يوم سابق + زرار التقويم + سهم يوم تالي
+        val dateRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 12, 0, 8)
         }
-        listOf(2 to "جديدة", 1 to "مؤكدة", 0 to "الكل").forEach { (st, label) ->
-            val btn = Button(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#37474F"))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 6
-                }
-                setOnClickListener {
-                    currentStatus = st
-                    loadCases()
-                }
-            }
-            statusRow.addView(btn)
-        }
-        val dayBtn = Button(this).apply {
-            text = "اليوم"
+
+        val prevDayBtn = Button(this).apply {
+            text = "◀"
+            setBackgroundColor(Color.parseColor("#2A2A2A"))
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#4A148C"))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
-                currentDaysAgo = if (currentDaysAgo == 0) 1 else 0
-                text = if (currentDaysAgo == 0) "اليوم" else "أمس"
+                selectedCal.add(Calendar.DAY_OF_YEAR, -1)
+                updateDateButtonText()
                 loadCases()
             }
         }
-        statusRow.addView(dayBtn)
-        mainPanel.addView(statusRow)
 
-        // أزرار فلتر الجهاز (الكل / CT / MRI / CR)
-        val filterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 4, 0, 12)
+        dateBtn = Button(this).apply {
+            setBackgroundColor(Color.parseColor("#4A148C"))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = 8
+                marginEnd = 8
+            }
+            setOnClickListener { openDatePicker() }
         }
-        listOf("ALL" to "الكل", "CT" to "CT", "MRI" to "MRI", "CR" to "CR").forEach { (key, label) ->
-            val btn = Button(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#2A2A2A"))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 6
+        updateDateButtonText()
+
+        val nextDayBtn = Button(this).apply {
+            text = "▶"
+            setBackgroundColor(Color.parseColor("#2A2A2A"))
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                selectedCal.add(Calendar.DAY_OF_YEAR, 1)
+                updateDateButtonText()
+                loadCases()
+            }
+        }
+
+        dateRow.addView(prevDayBtn)
+        dateRow.addView(dateBtn)
+        dateRow.addView(nextDayBtn)
+        mainPanel.addView(dateRow)
+
+        // 3. صف القوائم المنسدلة (الحالة + الفئة)
+        val spinnersRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 4, 0, 8)
+        }
+
+        val statusOptions = listOf("جديدة (غير مؤكدة)" to 2, "مؤكدة" to 1, "الكل" to 0)
+        val statusSpinner = Spinner(this).apply {
+            setBackgroundColor(Color.parseColor("#263238"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = 8
+            }
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                statusOptions.map { it.first }
+            )
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    (view as? TextView)?.setTextColor(Color.WHITE)
+                    val newStatus = statusOptions[pos].second
+                    if (newStatus != currentStatus) {
+                        currentStatus = newStatus
+                        loadCases()
+                    }
                 }
-                setOnClickListener {
-                    currentModality = key
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+
+        val modalityOptions = listOf("كل الأجهزة" to "ALL", "CT (مقطعية)" to "CT", "MRI (رنين)" to "MRI", "CR (عادية)" to "CR")
+        val modalitySpinner = Spinner(this).apply {
+            setBackgroundColor(Color.parseColor("#263238"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                modalityOptions.map { it.first }
+            )
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    (view as? TextView)?.setTextColor(Color.WHITE)
+                    currentModality = modalityOptions[pos].second
                     renderCases()
                 }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
-            filterRow.addView(btn)
         }
-        mainPanel.addView(filterRow)
 
+        spinnersRow.addView(statusSpinner)
+        spinnersRow.addView(modalitySpinner)
+        mainPanel.addView(spinnersRow)
+
+        // 4. شريط البحث الفوري
+        val searchBox = EditText(this).apply {
+            hint = "بحث بالاسم أو الكود أو نوع الفحص..."
+            setHintTextColor(Color.parseColor("#888888"))
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E1E1E"))
+            setPadding(24, 18, 24, 18)
+            isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8 }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    searchQuery = s?.toString()?.trim().orEmpty()
+                    renderCases()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        mainPanel.addView(searchBox)
+
+        // 5. شريط إحصائيات الشيفت
+        statsText = TextView(this).apply {
+            text = "جاري التحميل..."
+            setTextColor(Color.parseColor("#B0BEC5"))
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#1A1A1A"))
+            setPadding(12, 10, 12, 10)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+        }
+        mainPanel.addView(statsText)
+
+        // 6. قائمة الحالات مع السحب للتحديث
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -185,7 +306,7 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.addView(scrollView)
         mainPanel.addView(swipeRefresh)
 
-        // --- شاشة تسجيل الدخول (WebView) مع زرار تأكيد يدوي ---
+        // --- شاشة WebView (لتسجيل الدخول أو فتح PACS داخليًا) ---
         webContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -195,16 +316,21 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val doneLoginBtn = Button(this).apply {
+        webActionBtn = Button(this).apply {
             text = "تم تسجيل الدخول — عرض الحالات"
             setBackgroundColor(Color.parseColor("#2E7D32"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
-                if (cookies.isNotBlank()) {
-                    saveCookieAndOpenCases(cookies)
+                if (isPacsWebMode) {
+                    webContainer.visibility = View.GONE
+                    mainPanel.visibility = View.VISIBLE
                 } else {
-                    Toast.makeText(this@MainActivity, "سجل دخول على الموقع الأول", Toast.LENGTH_SHORT).show()
+                    val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
+                    if (cookies.isNotBlank()) {
+                        saveCookieAndOpenCases(cookies)
+                    } else {
+                        Toast.makeText(this@MainActivity, "سجل دخول على الموقع الأول", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
@@ -219,6 +345,7 @@ class MainActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    if (isPacsWebMode) return
                     val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
                     val loggedIn = url != null &&
                             !url.contains("login", ignoreCase = true) &&
@@ -232,7 +359,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webContainer.addView(doneLoginBtn)
+        webContainer.addView(webActionBtn)
         webContainer.addView(webView)
 
         root.addView(mainPanel)
@@ -247,6 +374,83 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        autoRefreshHandler.postDelayed(autoRefreshRunnable, 60_000L)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        autoRefreshHandler.removeCallbacks(autoRefreshRunnable)
+    }
+
+    private fun selectedDateStr(): String {
+        return SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH).format(selectedCal.time)
+    }
+
+    private fun updateDateButtonText() {
+        dateBtn.text = "📅 ${selectedDateStr()}"
+    }
+
+    private fun openDatePicker() {
+        DatePickerDialog(
+            this,
+            { _, year, month, day ->
+                selectedCal.set(year, month, day)
+                updateDateButtonText()
+                loadCases()
+            },
+            selectedCal.get(Calendar.YEAR),
+            selectedCal.get(Calendar.MONTH),
+            selectedCal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    private fun showSettingsDialog() {
+        val notifEnabled = prefs.getBoolean("notifications_enabled", true)
+        val notifyModality = prefs.getString("notify_modality", "ALL") ?: "ALL"
+        val internalPacs = prefs.getBoolean("internal_pacs", false)
+
+        val items = arrayOf(
+            "التنبيهات في الخلفية: ${if (notifEnabled) "مفعّلة 🔔" else "متوقفة 🔕"}",
+            "نوع التنبيهات: $notifyModality (اضغط للتغيير)",
+            "فتح الـ PACS: ${if (internalPacs) "داخل التطبيق" else "في المتصفح (Chrome)"}"
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("إعدادات التطبيق والشيفت")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        val newVal = !notifEnabled
+                        prefs.edit().putBoolean("notifications_enabled", newVal).apply()
+                        Toast.makeText(
+                            this,
+                            if (newVal) "تم تفعيل التنبيهات" else "تم كتم التنبيهات",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    1 -> {
+                        val mods = arrayOf("ALL", "CT", "MRI", "CR")
+                        val nextIdx = (mods.indexOf(notifyModality) + 1) % mods.size
+                        prefs.edit().putString("notify_modality", mods[nextIdx]).apply()
+                        Toast.makeText(this, "تنبيهات: ${mods[nextIdx]}", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        val newVal = !internalPacs
+                        prefs.edit().putBoolean("internal_pacs", newVal).apply()
+                        Toast.makeText(
+                            this,
+                            if (newVal) "سيتم فتح PACS داخل التطبيق" else "سيتم فتح PACS في المتصفح",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
     private fun saveCookieAndOpenCases(cookies: String) {
         prefs.edit().putString("session_cookie", cookies).apply()
         webContainer.visibility = View.GONE
@@ -256,9 +460,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLoginWebView() {
+        isPacsWebMode = false
+        webActionBtn.text = "تم تسجيل الدخول — عرض الحالات"
         mainPanel.visibility = View.GONE
         webContainer.visibility = View.VISIBLE
         webView.loadUrl("https://omega.alnafis.com")
+    }
+
+    private fun openPacsUrl(url: String) {
+        val internalPacs = prefs.getBoolean("internal_pacs", false)
+        if (internalPacs) {
+            isPacsWebMode = true
+            webActionBtn.text = "✖ إغلاق العارض والعودة للحالات"
+            mainPanel.visibility = View.GONE
+            webContainer.visibility = View.VISIBLE
+            webView.loadUrl(url)
+        } else {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
     }
 
     private fun scheduleBackgroundSync() {
@@ -277,12 +496,13 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun loadCases() {
-        swipeRefresh.isRefreshing = true
+    private fun loadCases(silent: Boolean = false) {
+        if (!silent) swipeRefresh.isRefreshing = true
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                allCases = repo.fetchCases(status = currentStatus, daysAgo = currentDaysAgo)
-                if (currentStatus == 2 && currentDaysAgo == 0) {
+                val dateStr = selectedDateStr()
+                allCases = repo.fetchCases(status = currentStatus, dateStr = dateStr)
+                if (currentStatus == 2 && dateStr == repo.todayDateStr()) {
                     val seenIds = allCases.map { it.orderId }.toSet()
                     if (!prefs.getBoolean("initialized", false) && seenIds.isNotEmpty()) {
                         prefs.edit()
@@ -293,7 +513,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 renderCases()
             } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_LONG).show()
+                if (!silent) {
+                    Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             } finally {
                 swipeRefresh.isRefreshing = false
             }
@@ -302,18 +524,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderCases() {
         casesContainer.removeAllViews()
-        val filtered = if (currentModality == "ALL") allCases else allCases.filter { it.modality == currentModality }
-        val statusLabel = when (currentStatus) {
-            2 -> "جديدة"
-            1 -> "مؤكدة"
-            else -> "الكل"
+
+        // تحديث عدّادات الشيفت
+        val ctCount = allCases.count { it.modality == "CT" }
+        val mriCount = allCases.count { it.modality == "MRI" }
+        val crCount = allCases.count { it.modality == "CR" }
+        statsText.text = "الكل: ${allCases.size}  |  CT: $ctCount  |  MRI: $mriCount  |  CR: $crCount"
+
+        val filtered = allCases.filter { c ->
+            val modMatch = (currentModality == "ALL" || c.modality == currentModality)
+            val searchMatch = searchQuery.isBlank() ||
+                    c.patientName.contains(searchQuery, ignoreCase = true) ||
+                    c.patientId.contains(searchQuery, ignoreCase = true) ||
+                    c.examName.contains(searchQuery, ignoreCase = true)
+            modMatch && searchMatch
         }
-        val dayLabel = if (currentDaysAgo == 0) "اليوم" else "أمس"
-        statusText.text = "$statusLabel ($dayLabel): ${filtered.size}"
 
         if (filtered.isEmpty()) {
             val emptyView = TextView(this).apply {
-                text = "لا توجد حالات ($statusLabel) لـ $dayLabel.\nجرب تضغط (أمس) أو (مؤكدة)، أو اسحب للأسفل للتحديث."
+                text = "لا توجد حالات مطابقة.\nجرّب تغيير التاريخ أو الحالة أو اسحب للأسفل للتحديث."
                 setTextColor(Color.parseColor("#AAAAAA"))
                 textSize = 14f
                 gravity = Gravity.CENTER
@@ -327,11 +556,11 @@ class MainActivity : AppCompatActivity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(Color.parseColor("#1E1E1E"))
-                setPadding(24, 20, 24, 20)
+                setPadding(20, 18, 20, 18)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 16 }
+                ).apply { bottomMargin = 14 }
             }
 
             val title = TextView(this).apply {
@@ -356,30 +585,34 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-            // الطريقة الأولى: فتح الحالة مباشرة في SonicDICOM Viewer بـ patientid + نسخ الكود احتياطيًا
+            // 1. فتح PACS بالكود
             val openViewerBtn = Button(this).apply {
                 text = "كود: ${c.patientId}"
+                textSize = 12f
                 setBackgroundColor(Color.parseColor("#1565C0"))
                 setTextColor(Color.WHITE)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 8
+                    marginEnd = 6
                 }
                 setOnClickListener {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("PatientID", c.patientId))
                     val viewerUrl = "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(c.patientId)}"
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewerUrl)))
+                    openPacsUrl(viewerUrl)
                 }
             }
 
-            // الطريقة الثانية: سحب وفتح لينك الشير من صفحة الحالة
+            // 2. سحب وفتح لينك الشير
             val shareLinkBtn = Button(this).apply {
                 text = "لينك الشير"
+                textSize = 12f
                 setBackgroundColor(Color.parseColor("#2E7D32"))
                 setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 6
+                }
                 setOnClickListener {
-                    text = "جاري السحب..."
+                    text = "..."
                     isEnabled = false
                     CoroutineScope(Dispatchers.Main).launch {
                         try {
@@ -388,9 +621,9 @@ class MainActivity : AppCompatActivity() {
                                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("ShareLink", link))
                                 Toast.makeText(this@MainActivity, "تم نسخ وفتح لينك الشير", Toast.LENGTH_SHORT).show()
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                                openPacsUrl(link)
                             } else {
-                                Toast.makeText(this@MainActivity, "مفيش لينك شير مضاف للحالة دي", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
                             }
                         } catch (e: Exception) {
                             Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -402,8 +635,51 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            // 3. مشاركة مباشرة على واتساب
+            val whatsappBtn = Button(this).apply {
+                text = "واتساب"
+                textSize = 12f
+                setBackgroundColor(Color.parseColor("#00695C"))
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
+                setOnClickListener {
+                    text = "..."
+                    isEnabled = false
+                    CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            val link = repo.fetchShareLink(c.editUrl)
+                            if (!link.isNullOrBlank()) {
+                                val msg = "المريض: ${c.patientName}\nالفحص: ${c.examName}\nرابط الأشعة:\n$link"
+                                val waIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, msg)
+                                    setPackage("com.whatsapp")
+                                }
+                                try {
+                                    startActivity(waIntent)
+                                } catch (e: Exception) {
+                                    val fallback = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, msg)
+                                    }
+                                    startActivity(Intent.createChooser(fallback, "مشاركة رابط الأشعة"))
+                                }
+                            } else {
+                                Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
+                        } finally {
+                            text = "واتساب"
+                            isEnabled = true
+                        }
+                    }
+                }
+            }
+
             actionsRow.addView(openViewerBtn)
             actionsRow.addView(shareLinkBtn)
+            actionsRow.addView(whatsappBtn)
 
             card.addView(title)
             card.addView(exam)
