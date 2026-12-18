@@ -722,13 +722,8 @@ class MainActivity : AppCompatActivity() {
         val pinnedCount = allCases.map { it.patientId }.distinct().count { pinnedMap.containsKey(it) }
 
         fun addChip(
-            label: String,
-            count: Int,
-            isActive: Boolean,
-            accentText: String,
-            activeBg: String,
-            activeBorder: String,
-            onClick: (() -> Unit)?
+            label: String, count: Int, isActive: Boolean, accentText: String,
+            activeBg: String, activeBorder: String, onClick: (() -> Unit)?
         ) {
             val bg = if (isActive) activeBg else surfaceHex
             val stroke = if (isActive) activeBorder else Palette.BORDER
@@ -1315,10 +1310,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             dialog.dismiss()
             BonusManager.showBonusSheet(
-                ctx = this,
-                prefs = prefs,
-                cases = allCases,
-                dateStr = selectedDateStr(),
+                ctx = this, prefs = prefs, cases = allCases, dateStr = selectedDateStr(),
                 onSendWhatsApp = { msg -> sendViaWhatsApp(msg) },
                 onCopy = { txt -> copyToClipboard("BonusReport", txt) }
             )
@@ -1328,6 +1320,21 @@ class MainActivity : AppCompatActivity() {
             "فاحص نواقص اللينكات والشكوى", "مراجعة الحالات المؤكدة لاكتشاف أي لينك PACS أو شكوى ناقصة", iconKind = "info",
             iconColor = Palette.RED_TEXT, trailingText = "فحص", trailingBg = Palette.RED_SOFT_BG, trailingColor = Palette.RED_TEXT
         ) { dialog.dismiss(); showMissingAuditSheet() })
+
+        container.addView(makeSheetOptionRow(
+            "حالة السيرفرات (Server Status)", "اختبار سرعة استجابة النفيس والـ PACS", iconKind = "refresh",
+            iconColor = Palette.BLUE_TEXT, trailingText = "فحص"
+        ) { dialog.dismiss(); ProTools.showServerStatusSheet(this, uiScope) })
+
+        container.addView(makeSheetOptionRow(
+            "رسوم بيانية — الأجهزة وأيام الذروة", "نسبة كل جهاز وأكتر أيام الأسبوع زحمة", iconKind = "report",
+            iconColor = Palette.PURPLE_TEXT, trailingText = "عرض"
+        ) { dialog.dismiss(); ProTools.showAnalyticsChartsSheet(this, prefs, allCases) })
+
+        container.addView(makeSheetOptionRow(
+            "تخصيص أزرار الكارت", "إخفاء أو إظهار (شير / واتساب / QR / شكوى / تفاصيل / نفيس)", iconKind = "edit",
+            iconColor = Palette.AMBER_TEXT, trailingText = "تعديل"
+        ) { dialog.dismiss(); showCustomizeCardButtonsSheet() })
 
         container.addView(makeSheetOptionRow(
             "وضع الشيفت المباشر", "فحص الحالات الجديدة كل دقيقة", iconKind = "refresh",
@@ -1413,6 +1420,33 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun showCustomizeCardButtonsSheet() {
+        val (dialog, container) = createBottomSheet("تخصيص أزرار الكارت", "اختر الأزرار التي تريد ظهورها داخل كل فحص")
+        val items = listOf(
+            "btn_show_share" to "زرار شير (PACS Link)",
+            "btn_show_wa" to "زرار واتساب",
+            "btn_show_qr" to "زرار QR",
+            "btn_show_note" to "زرار شكوى",
+            "btn_show_details" to "زرار تفاصيل",
+            "btn_show_edit" to "زرار نفيس"
+        )
+        for ((key, title) in items) {
+            val enabled = prefs.getBoolean(key, true)
+            container.addView(makeSheetOptionRow(
+                title = title, selected = enabled,
+                trailingText = if (enabled) "ظاهر" else "مخفي",
+                trailingBg = if (enabled) Palette.GREEN_SOFT_BG else Palette.SURFACE_ELEV,
+                trailingColor = if (enabled) Palette.GREEN_TEXT else Palette.TEXT_MUTED
+            ) {
+                prefs.edit().putBoolean(key, !enabled).apply()
+                dialog.dismiss()
+                renderCases()
+                showCustomizeCardButtonsSheet()
+            })
+        }
+        dialog.show()
+    }
+
     private fun showMissingAuditSheet() {
         val dateStr = selectedDateStr()
         val (dialog, container) = createBottomSheet("فاحص النواقص — $dateStr", "مراجعة الحالات المؤكدة (لينك PACS والشكوى)")
@@ -1464,10 +1498,7 @@ class MainActivity : AppCompatActivity() {
                         bgHex = if (selected) Palette.BLUE_SOFT_BG else Palette.SURFACE_ALT,
                         strokeHex = if (selected) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
                         textHex = if (selected) Palette.BLUE_TEXT else Palette.TEXT_SECONDARY,
-                        textSizeSp = 11f,
-                        padHDp = 6,
-                        padVDp = 6,
-                        radiusDp = 8f
+                        textSizeSp = 11f, padHDp = 6, padVDp = 6, radiusDp = 8f
                     ).root.apply {
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
                         setOnClickListener { activeFilter = key; renderAuditResults() }
@@ -1479,22 +1510,14 @@ class MainActivity : AppCompatActivity() {
             addTab("NOTE", "ناقص شكوى", missingNotesCount)
 
             val shown = auditItems.filter {
-                when (activeFilter) {
-                    "LINK" -> it.missingLink
-                    "NOTE" -> it.missingNote
-                    else -> true
-                }
+                when (activeFilter) { "LINK" -> it.missingLink; "NOTE" -> it.missingNote; else -> true }
             }
 
             if (shown.isEmpty()) {
                 resultsBox.addView(TextView(this).apply {
                     text = if (auditItems.isEmpty()) "✅ ممتاز! كل الحالات المؤكدة مكتملة (لينك + شكوى)" else "لا توجد نواقص في هذا القسم"
-                    setTextColor(Color.parseColor(Palette.GREEN_TEXT))
-                    textSize = 13f
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    background = roundedBg(Palette.GREEN_SOFT_BG, 10f, Palette.GREEN, 1)
-                    setPadding(dp(12), dp(16), dp(12), dp(16))
+                    setTextColor(Color.parseColor(Palette.GREEN_TEXT)); textSize = 13f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                    background = roundedBg(Palette.GREEN_SOFT_BG, 10f, Palette.GREEN, 1); setPadding(dp(12), dp(16), dp(12), dp(16))
                 })
                 return
             }
@@ -1502,52 +1525,29 @@ class MainActivity : AppCompatActivity() {
             for (item in shown) {
                 val c = item.case
                 val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1); setPadding(dp(10), dp(8), dp(10), dp(8))
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 }
-
                 val col = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
                 }
-                col.addView(TextView(this).apply {
-                    text = "${c.patientName} (${c.patientId})"
-                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-                    textSize = 12.5f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                col.addView(TextView(this).apply {
-                    text = "[${c.modality}] ${c.examName}"
-                    setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
-                    textSize = 11.5f
-                })
+                col.addView(TextView(this).apply { text = "${c.patientName} (${c.patientId})"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD })
+                col.addView(TextView(this).apply { text = "[${c.modality}] ${c.examName}"; setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 11.5f })
 
-                val tagsRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
-                }
+                val tagsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) } }
                 if (item.missingLink) {
                     tagsRow.addView(TextView(this).apply {
-                        text = "ناقص لينك"
-                        setTextColor(Color.parseColor(Palette.RED_TEXT))
-                        textSize = 10f
-                        typeface = Typeface.DEFAULT_BOLD
-                        background = roundedBg(Palette.RED_SOFT_BG, 5f)
-                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                        text = "ناقص لينك"; setTextColor(Color.parseColor(Palette.RED_TEXT)); textSize = 10f; typeface = Typeface.DEFAULT_BOLD
+                        background = roundedBg(Palette.RED_SOFT_BG, 5f); setPadding(dp(6), dp(2), dp(6), dp(2))
                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) }
                     })
                 }
                 if (item.missingNote) {
                     tagsRow.addView(TextView(this).apply {
-                        text = "ناقص شكوى"
-                        setTextColor(Color.parseColor(Palette.AMBER_TEXT))
-                        textSize = 10f
-                        typeface = Typeface.DEFAULT_BOLD
-                        background = roundedBg(Palette.AMBER_SOFT_BG, 5f)
-                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                        text = "ناقص شكوى"; setTextColor(Color.parseColor(Palette.AMBER_TEXT)); textSize = 10f; typeface = Typeface.DEFAULT_BOLD
+                        background = roundedBg(Palette.AMBER_SOFT_BG, 5f); setPadding(dp(6), dp(2), dp(6), dp(2))
                     })
                 }
                 col.addView(tagsRow)
@@ -1559,75 +1559,40 @@ class MainActivity : AppCompatActivity() {
                         openInternalWeb(url, "النفيس — ${c.patientId}")
                     }
                 }
-
-                row.addView(col)
-                row.addView(openBtn)
+                row.addView(col); row.addView(openBtn)
                 resultsBox.addView(row)
             }
         }
 
         val auditJob = uiScope.launch {
             try {
-                val confirmedCases = if (currentStatus == 1 && allCases.isNotEmpty()) {
-                    allCases
-                } else {
-                    repo.fetchCases(status = 1, dateStr = dateStr)
-                }.filter { !it.isContrastAmpoule }
+                val confirmedCases = if (currentStatus == 1 && allCases.isNotEmpty()) allCases else repo.fetchCases(status = 1, dateStr = dateStr)
+                val filtered = confirmedCases.filter { !it.isContrastAmpoule }
+                if (filtered.isEmpty()) { bar.visibility = View.GONE; statusTv.text = "لا توجد حالات مؤكدة في هذا التاريخ لفحصها."; return@launch }
 
-                if (confirmedCases.isEmpty()) {
-                    bar.visibility = View.GONE
-                    statusTv.text = "لا توجد حالات مؤكدة في هذا التاريخ لفحصها."
-                    return@launch
-                }
-
-                bar.isIndeterminate = false
-                bar.max = confirmedCases.size
-                bar.progress = 0
-
-                for ((idx, c) in confirmedCases.withIndex()) {
-                    statusTv.text = "جاري الفحص: ${idx + 1} من ${confirmedCases.size} (${c.patientName})"
-                    val d = try {
-                        repo.fetchCaseDetails(c.orderId, c.editUrl)
-                    } catch (_: SessionExpiredException) {
-                        dialog.dismiss()
-                        markSessionExpired()
-                        return@launch
-                    } catch (_: Exception) {
-                        CaseDetails()
-                    }
+                bar.isIndeterminate = false; bar.max = filtered.size; bar.progress = 0
+                for ((idx, c) in filtered.withIndex()) {
+                    statusTv.text = "جاري الفحص: ${idx + 1} من ${filtered.size} (${c.patientName})"
+                    val d = try { repo.fetchCaseDetails(c.orderId, c.editUrl) } catch (_: SessionExpiredException) { dialog.dismiss(); markSessionExpired(); return@launch } catch (_: Exception) { CaseDetails() }
                     val missingLink = d.shareLink.isNullOrBlank()
                     val missingNote = d.visitNote.isNullOrBlank()
-                    if (missingLink || missingNote) {
-                        auditItems.add(AuditItem(c, missingLink, missingNote))
-                    }
+                    if (missingLink || missingNote) auditItems.add(AuditItem(c, missingLink, missingNote))
                     bar.progress = idx + 1
                 }
-
                 bar.visibility = View.GONE
-                statusTv.text = "تم فحص ${confirmedCases.size} حالة مؤكدة — النواقص: ${auditItems.size}"
+                statusTv.text = "تم فحص ${filtered.size} حالة مؤكدة — النواقص: ${auditItems.size}"
                 filterRow.visibility = View.VISIBLE
                 renderAuditResults()
-            } catch (_: SessionExpiredException) {
-                dialog.dismiss()
-                markSessionExpired()
-            } catch (e: Exception) {
-                if (e !is CancellationException) {
-                    bar.visibility = View.GONE
-                    statusTv.text = "حدث خطأ أثناء الفحص: ${e.message}"
-                }
-            }
+            } catch (_: SessionExpiredException) { dialog.dismiss(); markSessionExpired() }
+            catch (e: Exception) { if (e !is CancellationException) { bar.visibility = View.GONE; statusTv.text = "حدث خطأ: ${e.message}" } }
         }
-
         dialog.setOnDismissListener { auditJob.cancel() }
         dialog.show()
     }
 
     private fun sendShiftHandover() {
         val pinnedMap = getPinnedMap()
-        if (pinnedMap.isEmpty()) {
-            Toast.makeText(this, "لا توجد حالات مثبتة لتسليمها في الشيفت", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (pinnedMap.isEmpty()) { Toast.makeText(this, "لا توجد حالات مثبتة لتسليمها في الشيفت", Toast.LENGTH_SHORT).show(); return }
         val rlm = "\u200F"
         val byId = allCases.groupBy { it.patientId }
         val msg = buildString {
@@ -1642,8 +1607,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("${rlm}$idx) *$name* (كود: $pid)")
                 if (exams.isNotBlank()) appendLine("${rlm}الفحص: $exams")
                 appendLine("${rlm}المتابعة: $reason")
-                appendLine()
-                idx++
+                appendLine(); idx++
             }
         }.trim()
         sendViaWhatsApp(msg)
@@ -1653,209 +1617,83 @@ class MainActivity : AppCompatActivity() {
         val current = prefs.getString("wa_template", "MEDICAL") ?: "MEDICAL"
         val useBold = prefs.getBoolean("wa_bold", true)
         val footer = prefs.getString("wa_footer", "").orEmpty()
-
         val (dialog, container) = createBottomSheet("تخصيص رسائل واتساب", "اختر القالب الافتراضي (أو اضغط مطوّل على زر واتساب لاختيار قالب فوري)")
 
-        container.addView(makeSheetOptionRow(
-            "قالب طبي كامل (للدكتور)",
-            "الاسم + الكود + السن + الطبيب المحول + الفحص + الشكوى + الرابط",
-            current == "MEDICAL"
-        ) {
-            prefs.edit().putString("wa_template", "MEDICAL").apply()
-            Toast.makeText(this, "تم اختيار القالب الطبي الكامل", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+        container.addView(makeSheetOptionRow("قالب طبي كامل (للدكتور)", "الاسم + الكود + السن + الطبيب المحول + الفحص + الشكوى + الرابط", current == "MEDICAL") {
+            prefs.edit().putString("wa_template", "MEDICAL").apply(); dialog.dismiss()
         })
-
-        container.addView(makeSheetOptionRow(
-            "قالب للمريض (ودود ومنسق)",
-            "تحية لطيفة + الفحص + رابط الأشعة + تذييل المركز",
-            current == "PATIENT"
-        ) {
-            prefs.edit().putString("wa_template", "PATIENT").apply()
-            Toast.makeText(this, "تم اختيار قالب المريض", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+        container.addView(makeSheetOptionRow("قالب للمريض (ودود ومنسق)", "تحية لطيفة + الفحص + رابط الأشعة + تذييل المركز", current == "PATIENT") {
+            prefs.edit().putString("wa_template", "PATIENT").apply(); dialog.dismiss()
         })
-
-        container.addView(makeSheetOptionRow(
-            "قالب سريع ومختصر",
-            "الاسم + الفحص + الرابط فقط",
-            current == "SHORT"
-        ) {
-            prefs.edit().putString("wa_template", "SHORT").apply()
-            Toast.makeText(this, "تم اختيار القالب المختصر", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+        container.addView(makeSheetOptionRow("قالب سريع ومختصر", "الاسم + الفحص + الرابط فقط", current == "SHORT") {
+            prefs.edit().putString("wa_template", "SHORT").apply(); dialog.dismiss()
         })
-
-        container.addView(makeSheetOptionRow(
-            "قالب مخصص (بأزرار إدراج + معاينة حية)",
-            "صمّم صيغتك بنفسك بسهولة",
-            current == "CUSTOM",
-            iconKind = "edit",
-            iconColor = Palette.BLUE_TEXT
-        ) {
-            dialog.dismiss()
-            showCustomTemplateEditor()
+        container.addView(makeSheetOptionRow("قالب مخصص (بأزرار إدراج + معاينة حية)", "صمّم صيغتك بنفسك بسهولة", current == "CUSTOM", iconKind = "edit", iconColor = Palette.BLUE_TEXT) {
+            dialog.dismiss(); showCustomTemplateEditor()
         })
-
-        container.addView(makeSheetOptionRow(
-            "تنسيق واتساب العريض (*Bold*)",
-            "تمييز العناوين والاسم بالخط العريض داخل واتساب",
-            iconKind = "info",
-            iconColor = Palette.TEAL_TEXT,
-            trailingText = if (useBold) "مفعّل" else "متوقف",
-            trailingBg = if (useBold) Palette.TEAL_SOFT_BG else Palette.SURFACE_ELEV,
-            trailingColor = if (useBold) Palette.TEAL_TEXT else Palette.TEXT_SECONDARY
-        ) {
-            prefs.edit().putBoolean("wa_bold", !useBold).apply()
-            dialog.dismiss()
-            showWhatsAppTemplateSheet()
-        })
-
-        container.addView(makeSheetOptionRow(
-            "تذييل ثابت أسفل الرسالة",
-            if (footer.isBlank()) "مثال: مع تمنياتنا بالشفاء العاجل — أوميجا سكان" else footer,
-            iconKind = "note",
-            iconColor = Palette.AMBER_TEXT,
-            trailingText = if (footer.isBlank()) "إضافة" else "تعديل"
+        container.addView(makeSheetOptionRow("تنسيق واتساب العريض (*Bold*)", "تمييز العناوين والاسم بالخط العريض داخل واتساب", iconKind = "info", iconColor = Palette.TEAL_TEXT,
+            trailingText = if (useBold) "مفعّل" else "متوقف", trailingBg = if (useBold) Palette.TEAL_SOFT_BG else Palette.SURFACE_ELEV, trailingColor = if (useBold) Palette.TEAL_TEXT else Palette.TEXT_SECONDARY
+        ) { prefs.edit().putBoolean("wa_bold", !useBold).apply(); dialog.dismiss(); showWhatsAppTemplateSheet() })
+        container.addView(makeSheetOptionRow("تذييل ثابت أسفل الرسالة", if (footer.isBlank()) "مثال: مع تمنياتنا بالشفاء العاجل — أوميجا سكان" else footer,
+            iconKind = "note", iconColor = Palette.AMBER_TEXT, trailingText = if (footer.isBlank()) "إضافة" else "تعديل"
         ) {
             dialog.dismiss()
-            val input = EditText(this).apply {
-                hint = "مثال: مع تمنياتنا بالشفاء العاجل — مركز أوميجا سكان"
-                setText(footer)
-                setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
-                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-                background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1)
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-            }
+            val input = EditText(this).apply { setText(footer); setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1); setPadding(dp(10), dp(10), dp(10), dp(10)) }
             val wrap = LinearLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(6)); addView(input) }
-            AlertDialog.Builder(this)
-                .setTitle("تذييل رسائل واتساب")
-                .setView(wrap)
-                .setPositiveButton("حفظ") { _, _ ->
-                    prefs.edit().putString("wa_footer", input.text.toString().trim()).apply()
-                    Toast.makeText(this, "تم حفظ التذييل", Toast.LENGTH_SHORT).show()
-                }
-                .setNeutralButton("مسح") { _, _ ->
-                    prefs.edit().putString("wa_footer", "").apply()
-                }
-                .setNegativeButton("إلغاء", null)
-                .show()
+            AlertDialog.Builder(this).setTitle("تذييل رسائل واتساب").setView(wrap)
+                .setPositiveButton("حفظ") { _, _ -> prefs.edit().putString("wa_footer", input.text.toString().trim()).apply() }
+                .setNeutralButton("مسح") { _, _ -> prefs.edit().putString("wa_footer", "").apply() }
+                .setNegativeButton("إلغاء", null).show()
         })
-
         dialog.show()
     }
 
     private fun showCustomTemplateEditor() {
         val (dialog, container) = createBottomSheet("محرر القالب المخصص", "اضغط على أي متغير لإدراجه فورًا")
-        val defaultCustom = prefs.getString(
-            "wa_custom_template",
-            "المريض: *{name}*\nالكود: {id}\nالفحص: {exam}\n{note}\nرابط الأشعة:\n{link}"
-        ).orEmpty()
-
+        val defaultCustom = prefs.getString("wa_custom_template", "المريض: *{name}*\nالكود: {id}\nالفحص: {exam}\n{note}\nرابط الأشعة:\n{link}").orEmpty()
         val input = EditText(this).apply {
-            setText(defaultCustom)
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 13f
-            minLines = 4
-            gravity = Gravity.TOP or Gravity.START
-            background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            setText(defaultCustom); setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 13f; minLines = 4
+            gravity = Gravity.TOP or Gravity.START; background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1); setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
-
         val previewTv = TextView(this).apply {
-            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
-            textSize = 12f
-            background = roundedBg(Palette.BG_DARK, 8f, Palette.BORDER, 1)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 12f
+            background = roundedBg(Palette.BG_DARK, 8f, Palette.BORDER, 1); setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
-
         fun updatePreview(raw: String) {
-            previewTv.text = "معاينة:\n" + raw
-                .replace("{name}", "أحمد محمد علي")
-                .replace("{id}", "22968")
-                .replace("{exam}", "رنين على المخ")
-                .replace("{note}", "الشكوى: صداع مستمر")
-                .replace("{age}", "45 سنة")
-                .replace("{doctor}", "د. السيد جمال")
-                .replace("{link}", "https://pacs.omegascaneg.com/...")
+            previewTv.text = "معاينة:\n" + raw.replace("{name}", "أحمد محمد علي").replace("{id}", "22968").replace("{exam}", "رنين على المخ")
+                .replace("{note}", "الشكوى: صداع مستمر").replace("{age}", "45 سنة").replace("{doctor}", "د. السيد جمال").replace("{link}", "https://pacs.omegascaneg.com/...")
         }
-
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                updatePreview(s?.toString().orEmpty())
-            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { updatePreview(s?.toString().orEmpty()) }
             override fun afterTextChanged(s: Editable?) {}
         })
-
-        val varsScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
+        val varsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
         val varsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
-            "{name}" to "الاسم",
-            "{id}" to "الكود",
-            "{exam}" to "الفحص",
-            "{note}" to "الشكوى",
-            "{age}" to "السن",
-            "{doctor}" to "الطبيب",
-            "{link}" to "الرابط"
-        ).forEach { (token, label) ->
-            varsRow.addView(
-                makeChip("+ $label", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 11f, 8, 5, 12f).root.apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
-                    setOnClickListener {
-                        val pos = input.selectionStart.coerceAtLeast(0)
-                        input.text.insert(pos, token)
-                    }
-                }
-            )
+        listOf("{name}" to "الاسم", "{id}" to "الكود", "{exam}" to "الفحص", "{note}" to "الشكوى", "{age}" to "السن", "{doctor}" to "الطبيب", "{link}" to "الرابط").forEach { (token, label) ->
+            varsRow.addView(makeChip("+ $label", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 11f, 8, 5, 12f).root.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
+                setOnClickListener { val pos = input.selectionStart.coerceAtLeast(0); input.text.insert(pos, token) }
+            })
         }
-        varsScroll.addView(varsRow)
-
-        container.addView(varsScroll)
-        container.addView(input)
-        container.addView(previewTv)
+        varsScroll.addView(varsRow); container.addView(varsScroll); container.addView(input); container.addView(previewTv)
         updatePreview(defaultCustom)
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnRow.addView(makeChip("حفظ القالب", Palette.GREEN, null, "#FFFFFF", "check", 13, 12f, 6, 10, 9f).root.apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                prefs.edit()
-                    .putString("wa_template", "CUSTOM")
-                    .putString("wa_custom_template", input.text.toString())
-                    .apply()
-                Toast.makeText(this@MainActivity, "تم حفظ وتفعيل القالب المخصص", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
+            setOnClickListener { prefs.edit().putString("wa_template", "CUSTOM").putString("wa_custom_template", input.text.toString()).apply(); dialog.dismiss() }
         })
         btnRow.addView(makeChip("إلغاء", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_SECONDARY, null, 13, 12f, 6, 10, 9f).root.apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f)
             setOnClickListener { dialog.dismiss() }
         })
-        container.addView(btnRow)
-        dialog.show()
+        container.addView(btnRow); dialog.show()
     }
 
-    private fun formatWhatsAppMessage(
-        c: RadiationCase,
-        details: CaseDetails,
-        link: String,
-        overrideTemplate: String? = null
-    ): String {
+    private fun formatWhatsAppMessage(c: RadiationCase, details: CaseDetails, link: String, overrideTemplate: String? = null): String {
         val rlm = "\u200F"
         val tpl = overrideTemplate ?: (prefs.getString("wa_template", "MEDICAL") ?: "MEDICAL")
         val useBold = prefs.getBoolean("wa_bold", true)
@@ -1863,28 +1701,14 @@ class MainActivity : AppCompatActivity() {
         fun b(s: String) = if (useBold) "*$s*" else s
 
         val body = when (tpl) {
-            "SHORT" -> buildString {
-                appendLine("${rlm}المريض: ${b(c.patientName)}")
-                appendLine("${rlm}الفحص: ${c.examName}")
-                append("${rlm}رابط الأشعة:\n$link")
-            }
-            "PATIENT" -> buildString {
-                appendLine("${rlm}السلام عليكم أ/ ${b(c.patientName)}")
-                appendLine("${rlm}مرفق رابط فحص: ${b(c.examName)}")
-                append("${rlm}رابط الأشعة:\n$link")
-            }
+            "SHORT" -> "${rlm}المريض: ${b(c.patientName)}\n${rlm}الفحص: ${c.examName}\n${rlm}رابط الأشعة:\n$link"
+            "PATIENT" -> "${rlm}السلام عليكم أ/ ${b(c.patientName)}\n${rlm}مرفق رابط فحص: ${b(c.examName)}\n${rlm}رابط الأشعة:\n$link"
             "CUSTOM" -> {
                 val raw = prefs.getString("wa_custom_template", "المريض: *{name}*\nالكود: {id}\nالفحص: {exam}\n{note}\n{link}").orEmpty()
                 val noteStr = if (!details.visitNote.isNullOrBlank()) "الشكوى: ${details.visitNote}" else ""
-                raw.replace("{name}", c.patientName)
-                    .replace("{id}", c.patientId)
-                    .replace("{exam}", c.examName)
-                    .replace("{note}", noteStr)
-                    .replace("{age}", details.age.orEmpty())
-                    .replace("{doctor}", details.referringDoctor.orEmpty())
-                    .replace("{link}", link)
-                    .replace(Regex("\n{3,}"), "\n\n")
-                    .trim()
+                raw.replace("{name}", c.patientName).replace("{id}", c.patientId).replace("{exam}", c.examName)
+                    .replace("{note}", noteStr).replace("{age}", details.age.orEmpty()).replace("{doctor}", details.referringDoctor.orEmpty())
+                    .replace("{link}", link).replace(Regex("\n{3,}"), "\n\n").trim()
             }
             else -> buildString {
                 appendLine("${rlm}👤 المريض: ${b(c.patientName)}")
@@ -1897,7 +1721,6 @@ class MainActivity : AppCompatActivity() {
                 append("${rlm}🔗 رابط الأشعة:\n$link")
             }
         }
-
         return if (footer.isNotBlank()) "$body\n────────────────\n${rlm}$footer" else body
     }
 
@@ -1921,6 +1744,9 @@ class MainActivity : AppCompatActivity() {
                 put("rep_exam_breakdown", prefs.getBoolean("rep_exam_breakdown", true))
                 put("rep_ampoules", prefs.getBoolean("rep_ampoules", true))
                 put("rep_signature", prefs.getString("rep_signature", ""))
+                for (k in listOf("btn_show_share", "btn_show_wa", "btn_show_qr", "btn_show_note", "btn_show_details", "btn_show_edit")) {
+                    put(k, prefs.getBoolean(k, true))
+                }
             }
             BonusManager.exportToJson(prefs, obj)
             copyToClipboard("NafisBackup", obj.toString())
@@ -1929,47 +1755,37 @@ class MainActivity : AppCompatActivity() {
         })
         container.addView(makeSheetOptionRow("استعادة من كود (استيراد)", "الصق كود النسخة الاحتياطية هنا", iconKind = "refresh", iconColor = Palette.BLUE_TEXT) {
             dialog.dismiss()
-            val input = EditText(this).apply {
-                hint = "الصق كود الـ JSON هنا..."
-                setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
-                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-                background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1)
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-            }
+            val input = EditText(this).apply { hint = "الصق كود الـ JSON هنا..."; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1); setPadding(dp(10), dp(10), dp(10), dp(10)) }
             val wrap = LinearLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(6)); addView(input) }
-            AlertDialog.Builder(this)
-                .setTitle("استعادة النسخة الاحتياطية")
-                .setView(wrap)
-                .setPositiveButton("استعادة") { _, _ ->
-                    try {
-                        val obj = JSONObject(input.text.toString().trim())
-                        prefs.edit()
-                            .putString("pinned_patients_json", obj.optString("pinned_patients_json", "{}"))
-                            .putString("notify_modality", obj.optString("notify_modality", "ALL"))
-                            .putBoolean("notifications_enabled", obj.optBoolean("notifications_enabled", true))
-                            .putBoolean("internal_pacs", obj.optBoolean("internal_pacs", false))
-                            .putBoolean("amoled_mode", obj.optBoolean("amoled_mode", false))
-                            .putBoolean("compact_mode", obj.optBoolean("compact_mode", false))
-                            .putString("wa_template", obj.optString("wa_template", "MEDICAL"))
-                            .putString("wa_custom_template", obj.optString("wa_custom_template", ""))
-                            .putBoolean("wa_bold", obj.optBoolean("wa_bold", true))
-                            .putString("wa_footer", obj.optString("wa_footer", ""))
-                            .putBoolean("rep_bold", obj.optBoolean("rep_bold", true))
-                            .putBoolean("rep_hide_zeros", obj.optBoolean("rep_hide_zeros", true))
-                            .putBoolean("rep_contrast_detail", obj.optBoolean("rep_contrast_detail", true))
-                            .putBoolean("rep_exam_breakdown", obj.optBoolean("rep_exam_breakdown", true))
-                            .putBoolean("rep_ampoules", obj.optBoolean("rep_ampoules", true))
-                            .putString("rep_signature", obj.optString("rep_signature", ""))
-                            .apply()
-                        BonusManager.importFromJson(prefs, obj)
-                        Toast.makeText(this, "تمت الاستعادة بنجاح", Toast.LENGTH_SHORT).show()
-                        recreate()
-                    } catch (_: Exception) {
-                        Toast.makeText(this, "كود النسخة الاحتياطية غير صالح", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this).setTitle("استعادة النسخة الاحتياطية").setView(wrap).setPositiveButton("استعادة") { _, _ ->
+                try {
+                    val obj = JSONObject(input.text.toString().trim())
+                    prefs.edit()
+                        .putString("pinned_patients_json", obj.optString("pinned_patients_json", "{}"))
+                        .putString("notify_modality", obj.optString("notify_modality", "ALL"))
+                        .putBoolean("notifications_enabled", obj.optBoolean("notifications_enabled", true))
+                        .putBoolean("internal_pacs", obj.optBoolean("internal_pacs", false))
+                        .putBoolean("amoled_mode", obj.optBoolean("amoled_mode", false))
+                        .putBoolean("compact_mode", obj.optBoolean("compact_mode", false))
+                        .putString("wa_template", obj.optString("wa_template", "MEDICAL"))
+                        .putString("wa_custom_template", obj.optString("wa_custom_template", ""))
+                        .putBoolean("wa_bold", obj.optBoolean("wa_bold", true))
+                        .putString("wa_footer", obj.optString("wa_footer", ""))
+                        .putBoolean("rep_bold", obj.optBoolean("rep_bold", true))
+                        .putBoolean("rep_hide_zeros", obj.optBoolean("rep_hide_zeros", true))
+                        .putBoolean("rep_contrast_detail", obj.optBoolean("rep_contrast_detail", true))
+                        .putBoolean("rep_exam_breakdown", obj.optBoolean("rep_exam_breakdown", true))
+                        .putBoolean("rep_ampoules", obj.optBoolean("rep_ampoules", true))
+                        .putString("rep_signature", obj.optString("rep_signature", ""))
+                        .apply()
+                    for (k in listOf("btn_show_share", "btn_show_wa", "btn_show_qr", "btn_show_note", "btn_show_details", "btn_show_edit")) {
+                        prefs.edit().putBoolean(k, obj.optBoolean(k, true)).apply()
                     }
-                }
-                .setNegativeButton("إلغاء", null)
-                .show()
+                    BonusManager.importFromJson(prefs, obj)
+                    Toast.makeText(this, "تمت الاستعادة بنجاح", Toast.LENGTH_SHORT).show()
+                    recreate()
+                } catch (_: Exception) { Toast.makeText(this, "كود النسخة الاحتياطية غير صالح", Toast.LENGTH_SHORT).show() }
+            }.setNegativeButton("إلغاء", null).show()
         })
         dialog.show()
     }
@@ -1977,29 +1793,15 @@ class MainActivity : AppCompatActivity() {
     private fun toggleLiveShift(enable: Boolean) {
         prefs.edit().putBoolean("live_shift_enabled", enable).apply()
         val intent = Intent(this, ShiftMonitorService::class.java)
-        if (enable) {
-            ContextCompat.startForegroundService(this, intent)
-            Toast.makeText(this, "تم تشغيل وضع الشيفت المباشر (فحص كل دقيقة)", Toast.LENGTH_SHORT).show()
-        } else {
-            stopService(intent)
-            Toast.makeText(this, "تم إيقاف وضع الشيفت المباشر", Toast.LENGTH_SHORT).show()
-        }
+        if (enable) ContextCompat.startForegroundService(this, intent) else stopService(intent)
         updateLiveStatusHeader()
     }
 
     private fun saveOfflineCache(dateStr: String, status: Int, cases: List<RadiationCase>) {
         val arr = JSONArray()
-        for (c in cases) {
-            arr.put(JSONObject().apply {
-                put("orderId", c.orderId); put("patientId", c.patientId)
-                put("patientName", c.patientName); put("examName", c.examName); put("editUrl", c.editUrl)
-            })
-        }
+        for (c in cases) arr.put(JSONObject().apply { put("orderId", c.orderId); put("patientId", c.patientId); put("patientName", c.patientName); put("examName", c.examName); put("editUrl", c.editUrl) })
         val timeStr = SimpleDateFormat("hh:mm a", Locale.ENGLISH).format(Date())
-        prefs.edit()
-            .putString("cache_${dateStr}_$status", arr.toString())
-            .putString("cache_time_${dateStr}_$status", timeStr)
-            .apply()
+        prefs.edit().putString("cache_${dateStr}_$status", arr.toString()).putString("cache_time_${dateStr}_$status", timeStr).apply()
     }
 
     private fun loadOfflineCache(dateStr: String, status: Int): Pair<List<RadiationCase>, String>? {
@@ -2008,10 +1810,7 @@ class MainActivity : AppCompatActivity() {
         return try {
             val arr = JSONArray(raw)
             val list = mutableListOf<RadiationCase>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(RadiationCase(o.getString("orderId"), o.getString("patientId"), o.getString("patientName"), o.getString("examName"), o.getString("editUrl")))
-            }
+            for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); list.add(RadiationCase(o.getString("orderId"), o.getString("patientId"), o.getString("patientName"), o.getString("examName"), o.getString("editUrl"))) }
             list to time
         } catch (_: Exception) { null }
     }
@@ -2019,49 +1818,29 @@ class MainActivity : AppCompatActivity() {
     private fun getPinnedMap(): MutableMap<String, String> {
         val raw = prefs.getString("pinned_patients_json", "{}").orEmpty()
         val result = mutableMapOf<String, String>()
-        try {
-            val obj = JSONObject(raw)
-            val keys = obj.keys()
-            while (keys.hasNext()) { val k = keys.next(); result[k] = obj.optString(k, "") }
-        } catch (_: Exception) {}
+        try { val obj = JSONObject(raw); val keys = obj.keys(); while (keys.hasNext()) { val k = keys.next(); result[k] = obj.optString(k, "") } } catch (_: Exception) {}
         return result
     }
 
     private fun savePinnedMap(map: Map<String, String>) {
-        val obj = JSONObject()
-        for ((k, v) in map) obj.put(k, v)
+        val obj = JSONObject(); for ((k, v) in map) obj.put(k, v)
         prefs.edit().putString("pinned_patients_json", obj.toString()).apply()
     }
 
     private fun showPinSheet(patientId: String, patientName: String) {
-        val pinned = getPinnedMap()
-        val currentReason = pinned[patientId]
+        val pinned = getPinnedMap(); val currentReason = pinned[patientId]
         val (dialog, container) = createBottomSheet("متابعة المريض", "$patientName • كود $patientId")
-
         listOf("منتظر وظائف كلى", "صايم", "جاري التحضير", "فيلم مؤجل", "انتظار دكتور / موافقة").forEach { reason ->
-            container.addView(makeSheetOptionRow(reason, selected = currentReason == reason, iconKind = "pin", iconColor = Palette.AMBER_TEXT) {
-                pinned[patientId] = reason; savePinnedMap(pinned); dialog.dismiss(); renderCases()
-            })
+            container.addView(makeSheetOptionRow(reason, selected = currentReason == reason, iconKind = "pin", iconColor = Palette.AMBER_TEXT) { pinned[patientId] = reason; savePinnedMap(pinned); dialog.dismiss(); renderCases() })
         }
         container.addView(makeSheetOptionRow("سبب آخر (كتابة يدوية)", iconKind = "edit", iconColor = Palette.BLUE_TEXT) {
             dialog.dismiss()
-            val input = EditText(this).apply {
-                hint = "اكتب سبب المتابعة..."; setText(currentReason.orEmpty())
-                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-                background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-            }
+            val input = EditText(this).apply { setText(currentReason.orEmpty()); setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1); setPadding(dp(12), dp(10), dp(12), dp(10)) }
             val wrap = LinearLayout(this).apply { setPadding(dp(18), dp(10), dp(18), dp(6)); addView(input) }
-            AlertDialog.Builder(this).setTitle("سبب المتابعة").setView(wrap)
-                .setPositiveButton("حفظ") { _, _ ->
-                    pinned[patientId] = input.text.toString().trim().ifBlank { "متابعة" }
-                    savePinnedMap(pinned); renderCases()
-                }.setNegativeButton("إلغاء", null).show()
+            AlertDialog.Builder(this).setTitle("سبب المتابعة").setView(wrap).setPositiveButton("حفظ") { _, _ -> pinned[patientId] = input.text.toString().trim().ifBlank { "متابعة" }; savePinnedMap(pinned); renderCases() }.setNegativeButton("إلغاء", null).show()
         })
         if (currentReason != null) {
-            container.addView(makeSheetOptionRow("إزالة التثبيت", iconKind = "close", iconColor = Palette.RED_TEXT, trailingText = "إلغاء", trailingBg = Palette.RED_SOFT_BG, trailingColor = Palette.RED_TEXT) {
-                pinned.remove(patientId); savePinnedMap(pinned); dialog.dismiss(); renderCases()
-            })
+            container.addView(makeSheetOptionRow("إزالة التثبيت", iconKind = "close", iconColor = Palette.RED_TEXT, trailingText = "إلغاء", trailingBg = Palette.RED_SOFT_BG, trailingColor = Palette.RED_TEXT) { pinned.remove(patientId); savePinnedMap(pinned); dialog.dismiss(); renderCases() })
         }
         dialog.show()
     }
@@ -2074,14 +1853,8 @@ class MainActivity : AppCompatActivity() {
             details.requestTime?.takeIf { it.isNotBlank() }?.let { "وقت الطلب" to it }
         )
         val copyLines = mutableListOf("المريض: ${c.patientName}", "كود المريض: ${c.patientId}", "الفحص: ${c.examName}")
-
         if (infoRows.isNotEmpty()) {
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
-                setPadding(dp(12), dp(4), dp(12), dp(4))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
-            }
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1); setPadding(dp(12), dp(4), dp(12), dp(4)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) } }
             infoRows.forEachIndexed { idx, (label, value) ->
                 copyLines.add("$label: $value")
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(8)) }
@@ -2092,52 +1865,17 @@ class MainActivity : AppCompatActivity() {
             }
             container.addView(box)
         }
-
         if (details.consumables.isNotEmpty()) {
             copyLines.add("المستهلكات:")
-            val consBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
-            }
-            details.consumables.forEach { item ->
-                copyLines.add("• $item")
-                consBox.addView(TextView(this).apply { text = "• $item"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12f; setPadding(0, dp(3), 0, dp(3)) })
-            }
+            val consBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1); setPadding(dp(12), dp(8), dp(12), dp(8)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) } }
+            details.consumables.forEach { item -> copyLines.add("• $item"); consBox.addView(TextView(this).apply { text = "• $item"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12f; setPadding(0, dp(3), 0, dp(3)) }) }
             container.addView(consBox)
         }
-
-        if (infoRows.isEmpty() && details.consumables.isEmpty()) {
-            container.addView(TextView(this).apply {
-                text = "لا توجد بيانات إضافية أو مستهلكات مسجلة لهذه الحالة."
-                setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 12.5f; gravity = Gravity.CENTER
-                setPadding(dp(12), dp(16), dp(12), dp(16))
-            })
-        }
-
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        btnRow.addView(makeChip("نسخ التفاصيل", Palette.BLUE, null, "#FFFFFF", "copy", 12, 12f, 6, 9, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(6) }
-            setOnClickListener { copyToClipboard("CaseDetails", copyLines.joinToString("\n")); Toast.makeText(this@MainActivity, "تم نسخ التفاصيل", Toast.LENGTH_SHORT).show() }
-        })
-        btnRow.addView(makeChip("تحديث", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, "refresh", 12, 12f, 6, 9, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                dialog.dismiss()
-                uiScope.launch {
-                    try { showDetailsSheet(c, repo.fetchCaseDetails(c.orderId, c.editUrl, forceRefresh = true)) }
-                    catch (_: SessionExpiredException) { markSessionExpired() }
-                    catch (e: Exception) { Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show() }
-                }
-            }
-        })
-        btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 6, 9, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f)
-            setOnClickListener { dialog.dismiss() }
-        })
-        container.addView(btnRow)
-        dialog.show()
+        btnRow.addView(makeChip("نسخ التفاصيل", Palette.BLUE, null, "#FFFFFF", "copy", 12, 12f, 6, 9, 9f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(6) }; setOnClickListener { copyToClipboard("CaseDetails", copyLines.joinToString("\n")); Toast.makeText(this@MainActivity, "تم نسخ التفاصيل", Toast.LENGTH_SHORT).show() } })
+        btnRow.addView(makeChip("تحديث", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, "refresh", 12, 12f, 6, 9, 9f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(6) }; setOnClickListener { dialog.dismiss(); uiScope.launch { try { showDetailsSheet(c, repo.fetchCaseDetails(c.orderId, c.editUrl, forceRefresh = true)) } catch (_: SessionExpiredException) { markSessionExpired() } } } })
+        btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 6, 9, 9f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f); setOnClickListener { dialog.dismiss() } })
+        container.addView(btnRow); dialog.show()
     }
 
     private fun showShiftReportSheet() {
@@ -2152,15 +1890,9 @@ class MainActivity : AppCompatActivity() {
         var techSignature = prefs.getString("rep_signature", "").orEmpty()
 
         val previewTv = TextView(this).apply {
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 12.5f
-            setLineSpacing(dpF(2f), 1f)
-            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12.5f; setLineSpacing(dpF(2f), 1f)
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1); setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
 
         fun buildReportText(): String {
@@ -2192,16 +1924,10 @@ class MainActivity : AppCompatActivity() {
 
             val rlm = "\u200F"
             fun b(s: String) = if (useBold) "*$s*" else s
-
             fun StringBuilder.appendExamBreakdown(scans: List<RadiationCase>) {
                 if (!showExamBreakdown || scans.isEmpty()) return
-                val grouped = scans.groupingBy { it.examName.trim() }
-                    .eachCount()
-                    .entries
-                    .sortedByDescending { it.value }
-                for ((exam, count) in grouped) {
-                    appendLine("${rlm}• $exam: ${b(count.toString())}")
-                }
+                val grouped = scans.groupingBy { it.examName.trim() }.eachCount().entries.sortedByDescending { it.value }
+                for ((exam, count) in grouped) appendLine("${rlm}• $exam: ${b(count.toString())}")
                 appendLine()
             }
 
@@ -2212,33 +1938,28 @@ class MainActivity : AppCompatActivity() {
                 appendLine("${rlm}إجمالي الفحوصات: ${b(totalExams.toString())}")
                 appendLine("${rlm}إجمالي المرضى: ${b(uniquePatients.toString())}")
                 appendLine("────────────────")
-
                 if (!hideZeros || mriAll.isNotEmpty()) {
                     val ampPart = if (mriAmpoules > 0) " [فحوصات: ${mriScans.size} + أمبولات: $mriAmpoules]" else ""
                     val detail = if (showContrastBreakdown) " (صبغة: $mriContrast | بدون: $mriPlain)" else ""
                     appendLine("${rlm}🧲 ${b("إجمالي الرنين (MRI): ${mriAll.size}")}$ampPart$detail")
                     appendExamBreakdown(mriScans)
                 }
-
                 if (!hideZeros || ctAll.isNotEmpty()) {
                     val ampPart = if (ctAmpoules > 0) " [فحوصات: ${ctScans.size} + أمبولات: $ctAmpoules]" else ""
                     val detail = if (showContrastBreakdown) " (صبغة: $ctContrast | بدون: $ctPlain)" else ""
                     appendLine("${rlm}🩻 ${b("إجمالي المقطعية (CT): ${ctAll.size}")}$ampPart$detail")
                     appendExamBreakdown(ctScans)
                 }
-
                 if (!hideZeros || crAll.isNotEmpty()) {
                     val ampPart = if (crAmpoules > 0) " [فحوصات: ${crScans.size} + أمبولات: $crAmpoules]" else ""
                     appendLine("${rlm}🦴 ${b("إجمالي العادية (CR): ${crAll.size}")}$ampPart")
                     appendExamBreakdown(crScans)
                 }
-
                 if (otherAll.isNotEmpty()) {
                     val ampPart = if (otherAmpoules > 0) " [فحوصات: ${otherScans.size} + أمبولات: $otherAmpoules]" else ""
                     appendLine("${rlm}• ${b("فحوصات أخرى: ${otherAll.size}")}$ampPart")
                     appendExamBreakdown(otherScans)
                 }
-
                 if (showAmpoules && (!hideZeros || ampoules.isNotEmpty())) {
                     val parts = mutableListOf<String>()
                     if (!hideZeros || mriAmpoules > 0) parts.add("رنين: $mriAmpoules")
@@ -2249,117 +1970,58 @@ class MainActivity : AppCompatActivity() {
                     appendLine("────────────────")
                     appendLine("${rlm}💉 أمبولات الصبغة: ${b(ampoules.size.toString())}$sub")
                 }
-
-                if (techSignature.isNotBlank()) {
-                    appendLine("────────────────")
-                    append("${rlm}$techSignature")
-                }
+                if (techSignature.isNotBlank()) { appendLine("────────────────"); append("${rlm}$techSignature") }
             }.trim()
         }
 
-        val togglesScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
+        val togglesScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
         val togglesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         togglesScroll.addView(togglesRow)
 
         fun refreshTogglesAndPreview() {
             togglesRow.removeAllViews()
             fun addToggle(label: String, active: Boolean, onTap: () -> Unit) {
-                togglesRow.addView(
-                    makeChip(
-                        text = if (active) "✓ $label" else label,
-                        bgHex = if (active) Palette.BLUE_SOFT_BG else Palette.SURFACE_ALT,
-                        strokeHex = if (active) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
-                        textHex = if (active) Palette.BLUE_TEXT else Palette.TEXT_SECONDARY,
-                        textSizeSp = 11f,
-                        padHDp = 9,
-                        padVDp = 6,
-                        radiusDp = 14f
-                    ).root.apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = dp(5) }
-                        setOnClickListener {
-                            onTap()
-                            refreshTogglesAndPreview()
-                        }
-                    }
-                )
+                togglesRow.addView(makeChip(if (active) "✓ $label" else label, if (active) Palette.BLUE_SOFT_BG else Palette.SURFACE_ALT, if (active) Palette.BLUE_SOFT_BORDER else Palette.BORDER, if (active) Palette.BLUE_TEXT else Palette.TEXT_SECONDARY, null, 11, 11f, 9, 6, 14f).root.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
+                    setOnClickListener { onTap(); refreshTogglesAndPreview() }
+                })
             }
-
-            addToggle("تفصيل الفحوصات", showExamBreakdown) {
-                showExamBreakdown = !showExamBreakdown; prefs.edit().putBoolean("rep_exam_breakdown", showExamBreakdown).apply()
-            }
-            addToggle("عريض *Bold*", useBold) {
-                useBold = !useBold; prefs.edit().putBoolean("rep_bold", useBold).apply()
-            }
-            addToggle("إخفاء الأصفار", hideZeros) {
-                hideZeros = !hideZeros; prefs.edit().putBoolean("rep_hide_zeros", hideZeros).apply()
-            }
-            addToggle("تفصيل الصبغة", showContrastBreakdown) {
-                showContrastBreakdown = !showContrastBreakdown; prefs.edit().putBoolean("rep_contrast_detail", showContrastBreakdown).apply()
-            }
-            addToggle("الأمبولات", showAmpoules) {
-                showAmpoules = !showAmpoules; prefs.edit().putBoolean("rep_ampoules", showAmpoules).apply()
-            }
+            addToggle("تفصيل الفحوصات", showExamBreakdown) { showExamBreakdown = !showExamBreakdown; prefs.edit().putBoolean("rep_exam_breakdown", showExamBreakdown).apply() }
+            addToggle("عريض *Bold*", useBold) { useBold = !useBold; prefs.edit().putBoolean("rep_bold", useBold).apply() }
+            addToggle("إخفاء الأصفار", hideZeros) { hideZeros = !hideZeros; prefs.edit().putBoolean("rep_hide_zeros", hideZeros).apply() }
+            addToggle("تفصيل الصبغة", showContrastBreakdown) { showContrastBreakdown = !showContrastBreakdown; prefs.edit().putBoolean("rep_contrast_detail", showContrastBreakdown).apply() }
+            addToggle("الأمبولات", showAmpoules) { showAmpoules = !showAmpoules; prefs.edit().putBoolean("rep_ampoules", showAmpoules).apply() }
             addToggle(if (techSignature.isBlank()) "+ توقيع" else "تعديل التوقيع", techSignature.isNotBlank()) {
-                val input = EditText(this).apply {
-                    hint = "مثال: فني الأشعة: يوسف"
-                    setText(techSignature)
-                    setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
-                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-                    background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                }
+                val input = EditText(this).apply { setText(techSignature); setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1); setPadding(dp(12), dp(10), dp(12), dp(10)) }
                 val wrap = LinearLayout(this).apply { setPadding(dp(16), dp(10), dp(16), dp(6)); addView(input) }
-                AlertDialog.Builder(this)
-                    .setTitle("توقيع التقرير")
-                    .setView(wrap)
-                    .setPositiveButton("حفظ") { _, _ ->
-                        techSignature = input.text.toString().trim()
-                        prefs.edit().putString("rep_signature", techSignature).apply()
-                        refreshTogglesAndPreview()
-                    }
-                    .setNeutralButton("مسح") { _, _ ->
-                        techSignature = ""
-                        prefs.edit().putString("rep_signature", "").apply()
-                        refreshTogglesAndPreview()
-                    }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                AlertDialog.Builder(this).setTitle("توقيع التقرير").setView(wrap)
+                    .setPositiveButton("حفظ") { _, _ -> techSignature = input.text.toString().trim(); prefs.edit().putString("rep_signature", techSignature).apply(); refreshTogglesAndPreview() }
+                    .setNeutralButton("مسح") { _, _ -> techSignature = ""; prefs.edit().putString("rep_signature", "").apply(); refreshTogglesAndPreview() }
+                    .setNegativeButton("إلغاء", null).show()
             }
-
             previewTv.text = buildReportText()
         }
 
-        container.addView(togglesScroll)
-        container.addView(previewTv)
-        refreshTogglesAndPreview()
+        container.addView(togglesScroll); container.addView(previewTv); refreshTogglesAndPreview()
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        btnRow.addView(makeChip("إرسال واتساب", Palette.TEAL, null, "#FFFFFF", "chat", 13, 12f, 6, 10, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { marginEnd = dp(6) }
+        btnRow.addView(makeChip("واتساب", Palette.TEAL, null, "#FFFFFF", "chat", 12, 11.5f, 5, 10, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(5) }
             setOnClickListener { dialog.dismiss(); sendViaWhatsApp(buildReportText()) }
         })
-        btnRow.addView(makeChip("نسخ", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, "copy", 13, 12f, 6, 10, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                copyToClipboard("ShiftReport", buildReportText())
-                Toast.makeText(this@MainActivity, "تم نسخ التقرير", Toast.LENGTH_SHORT).show()
-            }
+        btnRow.addView(makeChip("صورة", Palette.BLUE, null, "#FFFFFF", "report", 12, 11.5f, 5, 10, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(5) }
+            setOnClickListener { ProTools.shareReportAsImage(this@MainActivity, "تقرير حالات الأشعة", "${selectedDateStr()} • $statusLabel", buildReportText()) }
         })
-        btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 13, 12f, 6, 10, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f)
+        btnRow.addView(makeChip("نسخ", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, "copy", 12, 11.5f, 5, 10, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f).apply { marginEnd = dp(5) }
+            setOnClickListener { copyToClipboard("ShiftReport", buildReportText()); Toast.makeText(this@MainActivity, "تم نسخ التقرير", Toast.LENGTH_SHORT).show() }
+        })
+        btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 11.5f, 5, 10, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f)
             setOnClickListener { dialog.dismiss() }
         })
-        container.addView(btnRow)
-        dialog.show()
+        container.addView(btnRow); dialog.show()
     }
 
     private fun showQrDialog(c: RadiationCase, link: String) {
@@ -2368,50 +2030,34 @@ class MainActivity : AppCompatActivity() {
             val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, size, size)
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
             for (x in 0 until size) for (y in 0 until size) bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
-
-            val root = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL
-                background = roundedBg(surfaceHex, 16f, Palette.BORDER, 1); setPadding(dp(18), dp(18), dp(18), dp(14))
-            }
+            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL; background = roundedBg(surfaceHex, 16f, Palette.BORDER, 1); setPadding(dp(18), dp(18), dp(18), dp(14)) }
             root.addView(TextView(this).apply { text = c.patientName; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 15f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
-            root.addView(TextView(this).apply { text = "كود ${c.patientId} • ${c.examName}"; setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(12)) })
             root.addView(FrameLayout(this).apply {
                 background = roundedBg("#FFFFFF", 12f); setPadding(dp(10), dp(10), dp(10), dp(10))
                 addView(ImageView(this@MainActivity).apply { setImageBitmap(bmp); layoutParams = FrameLayout.LayoutParams(dp(230), dp(230)) })
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); bottomMargin = dp(12) }
             })
             val dialog = AlertDialog.Builder(this).setView(root).create()
             dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
             val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            btnRow.addView(makeChip("نسخ الرابط", Palette.GREEN, null, "#FFFFFF", "copy", 13, 12f, 6, 9, 8f).root.apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = dp(6) }
-                setOnClickListener { copyToClipboard("ShareLink", link); Toast.makeText(this@MainActivity, "تم نسخ الرابط", Toast.LENGTH_SHORT).show() }
-            })
-            btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, null, 13, 12f, 6, 9, 8f).root.apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
-                setOnClickListener { dialog.dismiss() }
-            })
-            root.addView(btnRow)
-            dialog.show()
+            btnRow.addView(makeChip("نسخ الرابط", Palette.GREEN, null, "#FFFFFF", "copy", 13, 12f, 6, 9, 8f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = dp(6) }; setOnClickListener { copyToClipboard("ShareLink", link); Toast.makeText(this@MainActivity, "تم نسخ الرابط", Toast.LENGTH_SHORT).show() } })
+            btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, null, 13, 12f, 6, 9, 8f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f); setOnClickListener { dialog.dismiss() } })
+            root.addView(btnRow); dialog.show()
         } catch (e: Exception) { Toast.makeText(this, "خطأ في QR: ${e.message}", Toast.LENGTH_SHORT).show() }
     }
 
     private fun saveCookieAndOpenCases(cookies: String) {
         CookieManager.getInstance().flush()
         prefs.edit().putString("session_cookie", cookies).putBoolean("session_expired", false).apply()
-        clearSessionExpired()
-        webContainer.visibility = View.GONE
-        mainPanel.visibility = View.VISIBLE
-        scheduleBackgroundSync()
-        loadCases()
+        clearSessionExpired(); webContainer.visibility = View.GONE; mainPanel.visibility = View.VISIBLE
+        scheduleBackgroundSync(); loadCases()
     }
 
     private fun showLoginWebView() {
         isExternalWebMode = false; currentWebUrl = "https://omega.alnafis.com"
         webPrimaryBtnLabel.text = "تم الدخول"; webPrimaryBtn.background = makeRipple(Palette.GREEN, null, 8f, 0)
         webTitleText.text = "تسجيل دخول النفيس"; webExternalBtn.visibility = View.GONE
-        mainPanel.visibility = View.GONE; webContainer.visibility = View.VISIBLE
-        webView.loadUrl(currentWebUrl)
+        mainPanel.visibility = View.GONE; webContainer.visibility = View.VISIBLE; webView.loadUrl(currentWebUrl)
     }
 
     private fun openInternalWeb(url: String, title: String) {
@@ -2419,21 +2065,17 @@ class MainActivity : AppCompatActivity() {
         webPrimaryBtnLabel.text = "عودة"; webPrimaryBtn.background = makeRipple(Palette.SURFACE_ELEV, Palette.BORDER, 8f, 1)
         webTitleText.text = title; webExternalBtn.visibility = View.VISIBLE
         mainPanel.visibility = View.GONE; webContainer.visibility = View.VISIBLE
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-        webView.loadUrl("about:blank")
-        webView.post { webView.loadUrl(url) }
+        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        webView.loadUrl("about:blank"); webView.post { webView.loadUrl(url) }
     }
 
     private fun openPacsUrl(url: String, title: String) {
-        if (prefs.getBoolean("internal_pacs", false)) openInternalWeb(url, title)
-        else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        if (prefs.getBoolean("internal_pacs", false)) openInternalWeb(url, title) else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     private fun scheduleBackgroundSync() {
         val workRequest = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("nafis_sync_work", ExistingPeriodicWorkPolicy.KEEP, workRequest)
     }
 
@@ -2444,34 +2086,30 @@ class MainActivity : AppCompatActivity() {
             val dateStr = selectedDateStr()
             try {
                 allCases = repo.fetchCases(status = currentStatus, dateStr = dateStr)
-                clearSessionExpired()
-                offlineBanner.visibility = View.GONE
+                clearSessionExpired(); offlineBanner.visibility = View.GONE
                 saveOfflineCache(dateStr, currentStatus, allCases)
 
                 val seenKey = "ui_seen_${dateStr}_$currentStatus"
                 val prevSeen = prefs.getStringSet(seenKey, null)
                 val currentIds = allCases.map { it.orderId }.toSet()
                 newlyArrivedOrderIds.clear()
-                if (prevSeen != null) {
-                    newlyArrivedOrderIds.addAll(currentIds.filter { !prevSeen.contains(it) })
-                }
-                if (currentIds.isNotEmpty()) {
-                    val merged = (prevSeen ?: emptySet()) + currentIds
-                    prefs.edit().putStringSet(seenKey, merged).apply()
-                }
+                if (prevSeen != null) newlyArrivedOrderIds.addAll(currentIds.filter { !prevSeen.contains(it) })
+                if (currentIds.isNotEmpty()) prefs.edit().putStringSet(seenKey, (prevSeen ?: emptySet()) + currentIds).apply()
 
-                if (currentStatus == 1) prefs.edit().putInt("count_confirmed_$dateStr", allCases.size).apply()
-                else if (currentStatus == 2) prefs.edit().putInt("count_pending_$dateStr", allCases.size).apply()
+                if (currentStatus == 1) {
+                    prefs.edit().putInt("count_confirmed_$dateStr", allCases.size).apply()
+                    if (dateStr == repo.todayDateStr()) BonusManager.checkTargetAlerts(this@MainActivity, prefs, allCases, dateStr)
+                } else if (currentStatus == 2) {
+                    prefs.edit().putInt("count_pending_$dateStr", allCases.size).apply()
+                }
                 updateProgressUI()
 
                 val ct = allCases.count { it.modality == "CT" }
                 val mri = allCases.count { it.modality == "MRI" }
                 val cr = allCases.count { it.modality == "CR" }
                 val timeNow = SimpleDateFormat("hh:mm a", Locale.ENGLISH).format(Date())
-                prefs.edit()
-                    .putString("widget_summary", "فحوصات: ${allCases.size} | CT: $ct | MRI: $mri | CR: $cr")
-                    .putString("widget_updated", "آخر تحديث: $timeNow ($dateStr)")
-                    .apply()
+                prefs.edit().putString("widget_summary", "فحوصات: ${allCases.size} | CT: $ct | MRI: $mri | CR: $cr")
+                    .putString("widget_updated", "آخر تحديث: $timeNow ($dateStr)").apply()
                 NafisWidgetProvider.refreshAll(this@MainActivity)
 
                 if (currentStatus == 2 && dateStr == repo.todayDateStr()) {
@@ -2482,22 +2120,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 renderCases()
             } catch (_: SessionExpiredException) {
-                if (!silent) markSessionExpired()
-                else { prefs.edit().putBoolean("session_expired", true).apply(); sessionBanner.visibility = View.VISIBLE }
+                if (!silent) markSessionExpired() else { prefs.edit().putBoolean("session_expired", true).apply(); sessionBanner.visibility = View.VISIBLE }
             } catch (e: Exception) {
                 if (e is CancellationException) return@launch
                 val cached = loadOfflineCache(dateStr, currentStatus)
-                if (cached != null) {
-                    allCases = cached.first
-                    offlineBanner.text = "وضع أوفلاين (لا يوجد اتصال) — آخر تحديث: ${cached.second}"
-                    offlineBanner.visibility = View.VISIBLE
-                    renderCases()
-                } else if (!silent) {
-                    Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            } finally {
-                swipeRefresh.isRefreshing = false
-            }
+                if (cached != null) { allCases = cached.first; offlineBanner.text = "وضع أوفلاين — آخر تحديث: ${cached.second}"; offlineBanner.visibility = View.VISIBLE; renderCases() }
+                else if (!silent) Toast.makeText(this@MainActivity, "خطأ في التحديث: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally { swipeRefresh.isRefreshing = false }
         }
     }
 
@@ -2517,9 +2146,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
             })
         }
-        if (newlyArrivedOrderIds.contains(c.orderId)) {
-            addBadge("جديد", Palette.GREEN, "#FFFFFF")
-        }
+        if (newlyArrivedOrderIds.contains(c.orderId)) addBadge("جديد", Palette.GREEN, "#FFFFFF")
         addBadge(c.modality, modBg, modText, ltr = true)
         if (c.isContrast) addBadge("صبغة", Palette.AMBER_SOFT_BG, Palette.AMBER_TEXT)
         if (c.is3D) addBadge("3D", Palette.PURPLE_SOFT_BG, Palette.PURPLE_TEXT, ltr = true)
@@ -2537,175 +2164,70 @@ class MainActivity : AppCompatActivity() {
         val filtered = allCases.filter { c ->
             val modMatch = (currentModality == "ALL" || c.modality == currentModality)
             val specialMatch = when (currentSpecialFilter) {
-                "CONTRAST" -> c.isContrast
-                "EMERGENCY" -> c.isEmergency
-                "PINNED" -> pinnedMap.containsKey(c.patientId)
-                else -> true
+                "CONTRAST" -> c.isContrast; "EMERGENCY" -> c.isEmergency; "PINNED" -> pinnedMap.containsKey(c.patientId); else -> true
             }
-            val searchMatch = searchQuery.isBlank() ||
-                    c.patientName.contains(searchQuery, ignoreCase = true) ||
-                    c.patientId.contains(searchQuery, ignoreCase = true) ||
-                    c.examName.contains(searchQuery, ignoreCase = true)
+            val searchMatch = searchQuery.isBlank() || c.patientName.contains(searchQuery, ignoreCase = true) || c.patientId.contains(searchQuery, ignoreCase = true) || c.examName.contains(searchQuery, ignoreCase = true)
             modMatch && specialMatch && searchMatch
         }
 
         if (filtered.isEmpty()) {
-            val emptyCard = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                background = roundedBg(surfaceHex, 12f, Palette.BORDER, 1); setPadding(dp(20), dp(32), dp(20), dp(28))
-            }
-            emptyCard.addView(TextView(this).apply {
-                text = "لا توجد حالات مطابقة"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-            })
+            val emptyCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = roundedBg(surfaceHex, 12f, Palette.BORDER, 1); setPadding(dp(20), dp(32), dp(20), dp(28)) }
+            emptyCard.addView(TextView(this).apply { text = "لا توجد حالات مطابقة"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 14f; typeface = Typeface.DEFAULT_BOLD })
             if (searchQuery.isNotEmpty() || currentModality != "ALL" || currentSpecialFilter != "NONE") {
                 emptyCard.addView(makeChip("مسح التصفية", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, "close", 12, 12f, 14, 8, 8f).root.apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
-                    setOnClickListener {
-                        currentModality = "ALL"; currentSpecialFilter = "NONE"; searchBox.setText(""); updateSelectorLabels(); renderCases()
-                    }
+                    setOnClickListener { currentModality = "ALL"; currentSpecialFilter = "NONE"; searchBox.setText(""); updateSelectorLabels(); renderCases() }
                 })
             }
-            casesContainer.addView(emptyCard)
-            return
+            casesContainer.addView(emptyCard); return
         }
 
-        val allModalitiesByPatient = allCases
-            .filter { !it.isContrastAmpoule && it.modality != "OTHER" }
-            .groupBy { it.patientId }
-            .mapValues { entry -> entry.value.map { it.modality }.distinct() }
-
+        val allModalitiesByPatient = allCases.filter { !it.isContrastAmpoule && it.modality != "OTHER" }.groupBy { it.patientId }.mapValues { it.value.map { c -> c.modality }.distinct() }
         val groupedEntries = filtered.groupBy { it.patientId }.entries.sortedByDescending { pinnedMap.containsKey(it.key) }
 
         for ((patientId, patientCases) in groupedEntries) {
-            val first = patientCases.first()
-            val pinReason = pinnedMap[patientId]
-            val isPinned = pinReason != null
-            val hasContrast = patientCases.any { it.isContrast }
-            val hasEmergency = patientCases.any { it.isEmergency }
+            val first = patientCases.first(); val pinReason = pinnedMap[patientId]; val isPinned = pinReason != null
+            val hasContrast = patientCases.any { it.isContrast }; val hasEmergency = patientCases.any { it.isEmergency }
             val hasNewCase = patientCases.any { newlyArrivedOrderIds.contains(it.orderId) }
             val distinctModalities = allModalitiesByPatient[patientId].orEmpty()
-            val isMultiModality = distinctModalities.size > 1
 
             val cardBg = when { hasEmergency -> Palette.RED_SOFT_BG; hasContrast -> Palette.AMBER_SOFT_BG; isPinned -> Palette.PIN_BG; else -> surfaceHex }
-            val cardBorder = when {
-                hasEmergency -> Palette.RED_SOFT_BORDER
-                hasNewCase -> Palette.GREEN
-                hasContrast -> Palette.AMBER_SOFT_BORDER
-                isPinned -> Palette.PIN_BORDER
-                else -> Palette.BORDER
-            }
-            val accentStripe = when {
-                hasEmergency -> Palette.RED
-                hasNewCase -> Palette.GREEN_TEXT
-                hasContrast -> Palette.AMBER
-                isPinned -> Palette.PIN_BORDER
-                else -> Palette.BLUE
-            }
+            val cardBorder = when { hasEmergency -> Palette.RED_SOFT_BORDER; hasNewCase -> Palette.GREEN; hasContrast -> Palette.AMBER_SOFT_BORDER; isPinned -> Palette.PIN_BORDER; else -> Palette.BORDER }
+            val accentStripe = when { hasEmergency -> Palette.RED; hasNewCase -> Palette.GREEN_TEXT; hasContrast -> Palette.AMBER; isPinned -> Palette.PIN_BORDER; else -> Palette.BLUE }
 
-            val cardOuter = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = roundedBg(cardBg, 11f, cardBorder, 1)
-                clipToOutline = true
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = if (isCompact) dp(6) else dp(10) }
-            }
+            val cardOuter = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = roundedBg(cardBg, 11f, cardBorder, 1); clipToOutline = true; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = if (isCompact) dp(6) else dp(10) } }
             cardOuter.addView(View(this).apply { setBackgroundColor(Color.parseColor(accentStripe)); layoutParams = LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT) })
-
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(11), if (isCompact) dp(8) else dp(10), dp(11), if (isCompact) dp(8) else dp(10))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), if (isCompact) dp(8) else dp(10), dp(11), if (isCompact) dp(8) else dp(10)); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
             cardOuter.addView(card)
 
             val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val nameCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) } }
-            nameCol.addView(TextView(this).apply {
-                text = first.patientName; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = if (isCompact) 13.5f else 14.5f
-                typeface = Typeface.DEFAULT_BOLD; maxLines = if (isCompact) 1 else 2; ellipsize = TextUtils.TruncateAt.END
-            })
+            nameCol.addView(TextView(this).apply { text = first.patientName; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = if (isCompact) 13.5f else 14.5f; typeface = Typeface.DEFAULT_BOLD; maxLines = if (isCompact) 1 else 2; ellipsize = TextUtils.TruncateAt.END })
 
-            val metaRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
-            }
-            metaRow.addView(TextView(this).apply {
-                text = "كود $patientId"; setTextColor(Color.parseColor(Palette.BLUE_TEXT)); textSize = 10.5f; typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(Palette.BLUE_SOFT_BG, 6f); setPadding(dp(6), dp(2), dp(6), dp(2))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
-            })
-
-            if (hasNewCase) {
-                metaRow.addView(TextView(this).apply {
-                    text = "جديد"
-                    setTextColor(Color.WHITE)
-                    textSize = 10f
-                    typeface = Typeface.DEFAULT_BOLD
-                    background = roundedBg(Palette.GREEN, 6f)
-                    setPadding(dp(6), dp(2), dp(6), dp(2))
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
-                })
-            }
-
-            if (isMultiModality) {
-                metaRow.addView(TextView(this).apply {
-                    text = distinctModalities.joinToString(" + ")
-                    setTextColor(Color.parseColor(Palette.PURPLE_TEXT))
-                    textSize = 10f
-                    typeface = Typeface.DEFAULT_BOLD
-                    layoutDirection = View.LAYOUT_DIRECTION_LTR
-                    background = roundedBg(Palette.PURPLE_SOFT_BG, 6f, Palette.PURPLE_SOFT_BORDER, 1)
-                    setPadding(dp(6), dp(1), dp(6), dp(1))
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
-                })
-            } else if (isCompact) {
-                metaRow.addView(TextView(this).apply {
-                    text = patientCases.joinToString(" • ") { it.modality }.take(20)
-                    setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 10.5f
-                })
-            } else if (patientCases.size > 1) {
-                metaRow.addView(TextView(this).apply {
-                    text = "${patientCases.size} فحوصات"; setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 10.5f
-                    background = roundedBg(Palette.SURFACE_ELEV, 6f); setPadding(dp(6), dp(2), dp(6), dp(2))
-                })
-            }
+            val metaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) } }
+            metaRow.addView(TextView(this).apply { text = "كود $patientId"; setTextColor(Color.parseColor(Palette.BLUE_TEXT)); textSize = 10.5f; typeface = Typeface.DEFAULT_BOLD; background = roundedBg(Palette.BLUE_SOFT_BG, 6f); setPadding(dp(6), dp(2), dp(6), dp(2)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) } })
+            if (hasNewCase) metaRow.addView(TextView(this).apply { text = "جديد"; setTextColor(Color.WHITE); textSize = 10f; typeface = Typeface.DEFAULT_BOLD; background = roundedBg(Palette.GREEN, 6f); setPadding(dp(6), dp(2), dp(6), dp(2)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) } })
+            if (distinctModalities.size > 1) metaRow.addView(TextView(this).apply { text = distinctModalities.joinToString(" + "); setTextColor(Color.parseColor(Palette.PURPLE_TEXT)); textSize = 10f; typeface = Typeface.DEFAULT_BOLD; layoutDirection = View.LAYOUT_DIRECTION_LTR; background = roundedBg(Palette.PURPLE_SOFT_BG, 6f, Palette.PURPLE_SOFT_BORDER, 1); setPadding(dp(6), dp(1), dp(6), dp(1)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) } })
+            else if (patientCases.size > 1 && !isCompact) metaRow.addView(TextView(this).apply { text = "${patientCases.size} فحوصات"; setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 10.5f; background = roundedBg(Palette.SURFACE_ELEV, 6f); setPadding(dp(6), dp(2), dp(6), dp(2)) })
             nameCol.addView(metaRow)
 
-            val pinBtn = makeIconOnlyButton("pin", if (isPinned) Palette.AMBER_TEXT else Palette.TEXT_SECONDARY, if (isPinned) Palette.AMBER_SOFT_BG else Palette.SURFACE_ALT, if (isPinned) Palette.AMBER_SOFT_BORDER else Palette.BORDER, 32).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) }
-                setOnClickListener { hideKeyboard(); showPinSheet(patientId, first.patientName) }
-            }
-
+            val pinBtn = makeIconOnlyButton("pin", if (isPinned) Palette.AMBER_TEXT else Palette.TEXT_SECONDARY, if (isPinned) Palette.AMBER_SOFT_BG else Palette.SURFACE_ALT, if (isPinned) Palette.AMBER_SOFT_BORDER else Palette.BORDER, 32).apply { layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) }; setOnClickListener { hideKeyboard(); showPinSheet(patientId, first.patientName) } }
             val pacsChip = makeChip("PACS", Palette.BLUE, null, "#FFFFFF", "pacs", 12, 11f, 9, 0, 8f).root.apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32))
-                setOnClickListener {
-                    hideKeyboard(); copyToClipboard("PatientID", patientId)
-                    openPacsUrl("https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}", "PACS — $patientId")
-                }
-                setOnLongClickListener {
-                    copyToClipboard("PACSUrl", "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}")
-                    Toast.makeText(this@MainActivity, "تم نسخ رابط الـ PACS فقط", Toast.LENGTH_SHORT).show()
-                    true
-                }
+                setOnClickListener { hideKeyboard(); copyToClipboard("PatientID", patientId); openPacsUrl("https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}", "PACS — $patientId") }
+                setOnLongClickListener { copyToClipboard("PACSUrl", "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}"); Toast.makeText(this@MainActivity, "تم نسخ رابط الـ PACS فقط", Toast.LENGTH_SHORT).show(); true }
             }
+            header.addView(nameCol); header.addView(pinBtn); header.addView(pacsChip); card.addView(header)
 
-            header.addView(nameCol); header.addView(pinBtn); header.addView(pacsChip)
-            card.addView(header)
-
-            if (isCompact) {
-                casesContainer.addView(cardOuter)
-                continue
-            }
+            if (isCompact) { casesContainer.addView(cardOuter); continue }
 
             if (isPinned) {
-                val pinBanner = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    background = makeRipple(Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER, 7f, 1); setPadding(dp(8), dp(4), dp(8), dp(4))
-                    isClickable = true; isFocusable = true
+                card.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = makeRipple(Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER, 7f, 1); setPadding(dp(8), dp(4), dp(8), dp(4)); isClickable = true; isFocusable = true
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
                     setOnClickListener { showPinSheet(patientId, first.patientName) }
-                }
-                pinBanner.addView(TextView(this).apply { text = "متابعة: $pinReason"; setTextColor(Color.parseColor(Palette.AMBER_TEXT)); textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD })
-                card.addView(pinBanner)
+                    addView(TextView(this@MainActivity).apply { text = "متابعة: $pinReason"; setTextColor(Color.parseColor(Palette.AMBER_TEXT)); textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD })
+                })
             }
 
             if (patientCases.size > 1) {
@@ -2715,19 +2237,13 @@ class MainActivity : AppCompatActivity() {
                     hideKeyboard(); sendAllChip.setLoading(true, "جاري التجهيز...")
                     uiScope.launch {
                         try {
-                            val blocks = mutableListOf<String>()
-                            var anyLink = false; var expired = false
+                            val blocks = mutableListOf<String>(); var anyLink = false; var expired = false
                             for ((idx, c) in patientCases.withIndex()) {
                                 val d = try { repo.fetchCaseDetails(c.orderId, c.editUrl) } catch (_: SessionExpiredException) { expired = true; break } catch (_: Exception) { CaseDetails() }
                                 if (!d.shareLink.isNullOrBlank()) anyLink = true
-                                blocks.add(buildString {
-                                    appendLine("\u200F${idx + 1}) *${c.examName}*")
-                                    if (!d.visitNote.isNullOrBlank()) appendLine("\u200Fالشكوى: ${d.visitNote}")
-                                    append("\u200Fالرابط: ${d.shareLink ?: "لا يوجد لينك شير بعد"}")
-                                })
+                                blocks.add(buildString { appendLine("\u200F${idx + 1}) *${c.examName}*"); if (!d.visitNote.isNullOrBlank()) appendLine("\u200Fالشكوى: ${d.visitNote}"); append("\u200Fالرابط: ${d.shareLink ?: "لا يوجد لينك شير بعد"}") })
                             }
-                            if (expired) markSessionExpired()
-                            else if (!anyLink) Toast.makeText(this@MainActivity, "لا توجد روابط شير لهذا المريض", Toast.LENGTH_SHORT).show()
+                            if (expired) markSessionExpired() else if (!anyLink) Toast.makeText(this@MainActivity, "لا توجد روابط شير لهذا المريض", Toast.LENGTH_SHORT).show()
                             else sendViaWhatsApp("\u200F👤 المريض: *${first.patientName}*\n\u200F🆔 الكود: *$patientId*\n────────────────\n${blocks.joinToString("\n\n")}")
                         } finally { sendAllChip.setLoading(false) }
                     }
@@ -2738,163 +2254,57 @@ class MainActivity : AppCompatActivity() {
             for (c in patientCases) {
                 card.addView(View(this).apply { setBackgroundColor(Color.parseColor(Palette.DIVIDER)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = dp(9); bottomMargin = dp(8) } })
                 card.addView(makeBadgeStrip(c))
-                card.addView(TextView(this).apply {
-                    text = c.examName
-                    setTextColor(Color.parseColor(when { c.isEmergency -> Palette.RED_TEXT; c.isContrast -> Palette.AMBER_TEXT; else -> Palette.TEXT_PRIMARY }))
-                    textSize = 13f; setPadding(0, dp(4), 0, dp(7))
-                })
+                card.addView(TextView(this).apply { text = c.examName; setTextColor(Color.parseColor(when { c.isEmergency -> Palette.RED_TEXT; c.isContrast -> Palette.AMBER_TEXT; else -> Palette.TEXT_PRIMARY })); textSize = 13f; setPadding(0, dp(4), 0, dp(7)) })
 
-                val noteContainer = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    background = roundedBg(Palette.AMBER_SOFT_BG, 8f, Palette.AMBER_SOFT_BORDER, 1); setPadding(dp(10), dp(7), dp(8), dp(7))
-                    visibility = View.GONE
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
-                }
+                val noteContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = roundedBg(Palette.AMBER_SOFT_BG, 8f, Palette.AMBER_SOFT_BORDER, 1); setPadding(dp(10), dp(7), dp(8), dp(7)); visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) } }
                 val noteBodyTv = TextView(this).apply { setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12f; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
-                val copyNoteBtn = makeIconOnlyButton("copy", Palette.AMBER_TEXT, Palette.AMBER_SOFT_BG, null, 28).apply {
-                    setOnClickListener { copyToClipboard("VisitNote", noteBodyTv.text.toString()); Toast.makeText(this@MainActivity, "تم نسخ الشكوى", Toast.LENGTH_SHORT).show() }
-                }
-                noteContainer.addView(noteBodyTv); noteContainer.addView(copyNoteBtn)
+                noteContainer.addView(noteBodyTv); noteContainer.addView(makeIconOnlyButton("copy", Palette.AMBER_TEXT, Palette.AMBER_SOFT_BG, null, 28).apply { setOnClickListener { copyToClipboard("VisitNote", noteBodyTv.text.toString()); Toast.makeText(this@MainActivity, "تم نسخ الشكوى", Toast.LENGTH_SHORT).show() } })
                 card.addView(noteContainer)
 
                 val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) } }
-                val shareChip = makeChip("شير", Palette.GREEN, null, "#FFFFFF", "link", 12, 11f, 4, 6, 7f)
-                shareChip.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
-                shareChip.root.setOnClickListener {
-                    hideKeyboard(); shareChip.setLoading(true)
-                    uiScope.launch {
-                        try {
-                            val link = repo.fetchCaseDetails(c.orderId, c.editUrl).shareLink
-                            if (!link.isNullOrBlank()) { copyToClipboard("ShareLink", link); openPacsUrl(link, "عارض الأشعة") }
-                            else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
-                        } catch (_: SessionExpiredException) { markSessionExpired() }
-                        catch (e: Exception) { Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show() }
-                        finally { shareChip.setLoading(false) }
-                    }
-                }
-                shareChip.root.setOnLongClickListener {
-                    hideKeyboard(); shareChip.setLoading(true)
-                    uiScope.launch {
-                        try {
-                            val link = repo.fetchCaseDetails(c.orderId, c.editUrl).shareLink
-                            if (!link.isNullOrBlank()) { copyToClipboard("ShareLink", link); Toast.makeText(this@MainActivity, "تم نسخ لينك الشير فقط", Toast.LENGTH_SHORT).show() }
-                            else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
-                        } catch (_: SessionExpiredException) { markSessionExpired() }
-                        finally { shareChip.setLoading(false) }
-                    }
-                    true
-                }
+                val shareChip = makeChip("شير", Palette.GREEN, null, "#FFFFFF", "link", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) } }
+                shareChip.root.setOnClickListener { hideKeyboard(); shareChip.setLoading(true); uiScope.launch { try { val link = repo.fetchCaseDetails(c.orderId, c.editUrl).shareLink; if (!link.isNullOrBlank()) { copyToClipboard("ShareLink", link); openPacsUrl(link, "عارض الأشعة") } else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show() } catch (_: SessionExpiredException) { markSessionExpired() } finally { shareChip.setLoading(false) } } }
+                shareChip.root.setOnLongClickListener { hideKeyboard(); shareChip.setLoading(true); uiScope.launch { try { val link = repo.fetchCaseDetails(c.orderId, c.editUrl).shareLink; if (!link.isNullOrBlank()) { copyToClipboard("ShareLink", link); Toast.makeText(this@MainActivity, "تم نسخ لينك الشير فقط", Toast.LENGTH_SHORT).show() } } finally { shareChip.setLoading(false) } }; true }
 
-                val waChip = makeChip("واتساب", Palette.TEAL, null, "#FFFFFF", "chat", 12, 11f, 4, 6, 7f)
-                waChip.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(5) }
-                waChip.root.setOnClickListener {
-                    hideKeyboard(); waChip.setLoading(true)
-                    uiScope.launch {
-                        try {
-                            val d = repo.fetchCaseDetails(c.orderId, c.editUrl)
-                            val link = d.shareLink
-                            if (!link.isNullOrBlank()) sendViaWhatsApp(formatWhatsAppMessage(c, d, link))
-                            else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
-                        } catch (_: SessionExpiredException) { markSessionExpired() }
-                        catch (e: Exception) { Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show() }
-                        finally { waChip.setLoading(false) }
-                    }
-                }
+                val waChip = makeChip("واتساب", Palette.TEAL, null, "#FFFFFF", "chat", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(5) } }
+                waChip.root.setOnClickListener { hideKeyboard(); waChip.setLoading(true); uiScope.launch { try { val d = repo.fetchCaseDetails(c.orderId, c.editUrl); val link = d.shareLink; if (!link.isNullOrBlank()) sendViaWhatsApp(formatWhatsAppMessage(c, d, link)) else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show() } catch (_: SessionExpiredException) { markSessionExpired() } finally { waChip.setLoading(false) } } }
                 waChip.root.setOnLongClickListener {
                     hideKeyboard()
                     val (dSheet, dBox) = createBottomSheet("إرسال سريع بقالب مختلف", c.patientName)
-                    listOf(
-                        "MEDICAL" to "قالب طبي كامل (للدكتور)",
-                        "PATIENT" to "قالب للمريض (ودود)",
-                        "SHORT" to "قالب سريع ومختصر",
-                        "CUSTOM" to "القالب المخصص"
-                    ).forEach { (key, label) ->
-                        dBox.addView(makeSheetOptionRow(label, iconKind = "chat", iconColor = Palette.TEAL_TEXT) {
-                            dSheet.dismiss()
-                            waChip.setLoading(true)
-                            uiScope.launch {
-                                try {
-                                    val d = repo.fetchCaseDetails(c.orderId, c.editUrl)
-                                    val link = d.shareLink
-                                    if (!link.isNullOrBlank()) sendViaWhatsApp(formatWhatsAppMessage(c, d, link, key))
-                                    else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
-                                } catch (_: SessionExpiredException) { markSessionExpired() }
-                                finally { waChip.setLoading(false) }
-                            }
-                        })
+                    listOf("MEDICAL" to "قالب طبي كامل (للدكتور)", "PATIENT" to "قالب للمريض (ودود)", "SHORT" to "قالب سريع ومختصر", "CUSTOM" to "القالب المخصص").forEach { (key, label) ->
+                        dBox.addView(makeSheetOptionRow(label, iconKind = "chat", iconColor = Palette.TEAL_TEXT) { dSheet.dismiss(); waChip.setLoading(true); uiScope.launch { try { val d = repo.fetchCaseDetails(c.orderId, c.editUrl); val link = d.shareLink; if (!link.isNullOrBlank()) sendViaWhatsApp(formatWhatsAppMessage(c, d, link, key)) } finally { waChip.setLoading(false) } } })
                     }
-                    dSheet.show()
-                    true
+                    dSheet.show(); true
                 }
 
-                val qrChip = makeChip("QR", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, "qr", 12, 11f, 4, 6, 7f)
-                qrChip.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
-                qrChip.root.setOnClickListener {
-                    hideKeyboard(); qrChip.setLoading(true)
-                    uiScope.launch {
-                        try {
-                            val link = repo.fetchCaseDetails(c.orderId, c.editUrl).shareLink
-                            if (!link.isNullOrBlank()) showQrDialog(c, link)
-                            else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
-                        } catch (_: SessionExpiredException) { markSessionExpired() }
-                        finally { qrChip.setLoading(false) }
-                    }
-                }
-                row1.addView(shareChip.root); row1.addView(waChip.root); row1.addView(qrChip.root)
-                card.addView(row1)
+                val qrChip = makeChip("QR", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, "qr", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f) }
+                qrChip.root.setOnClickListener { hideKeyboard(); qrChip.setLoading(true); uiScope.launch { try { val link = repo.fetchCaseDetails(c.orderId, c.editUrl).shareLink; if (!link.isNullOrBlank()) showQrDialog(c, link) else Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show() } finally { qrChip.setLoading(false) } } }
+
+                if (prefs.getBoolean("btn_show_share", true)) row1.addView(shareChip.root)
+                if (prefs.getBoolean("btn_show_wa", true)) row1.addView(waChip.root)
+                if (prefs.getBoolean("btn_show_qr", true)) row1.addView(qrChip.root)
+                if (row1.childCount > 0) card.addView(row1)
 
                 val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                val noteChip = makeChip("شكوى", Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER, Palette.AMBER_TEXT, "note", 12, 11f, 4, 6, 7f)
-                noteChip.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
-                if (expandedNotes.contains(c.orderId)) {
-                    uiScope.launch {
-                        try {
-                            val note = repo.fetchCaseDetails(c.orderId, c.editUrl).visitNote
-                            if (!note.isNullOrBlank()) { noteBodyTv.text = "الشكوى: $note"; noteContainer.visibility = View.VISIBLE; noteChip.label.text = "إخفاء الشكوى" }
-                        } catch (_: Exception) {}
-                    }
-                }
+                val noteChip = makeChip("شكوى", Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER, Palette.AMBER_TEXT, "note", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) } }
+                if (expandedNotes.contains(c.orderId)) uiScope.launch { try { val note = repo.fetchCaseDetails(c.orderId, c.editUrl).visitNote; if (!note.isNullOrBlank()) { noteBodyTv.text = "الشكوى: $note"; noteContainer.visibility = View.VISIBLE; noteChip.label.text = "إخفاء الشكوى" } } catch (_: Exception) {} }
                 noteChip.root.setOnClickListener {
                     hideKeyboard()
-                    if (noteContainer.visibility == View.VISIBLE) {
-                        noteContainer.visibility = View.GONE; expandedNotes.remove(c.orderId); noteChip.label.text = "شكوى"; return@setOnClickListener
-                    }
+                    if (noteContainer.visibility == View.VISIBLE) { noteContainer.visibility = View.GONE; expandedNotes.remove(c.orderId); noteChip.label.text = "شكوى"; return@setOnClickListener }
                     noteChip.setLoading(true)
-                    uiScope.launch {
-                        try {
-                            val note = repo.fetchCaseDetails(c.orderId, c.editUrl).visitNote
-                            noteChip.setLoading(false)
-                            if (!note.isNullOrBlank()) {
-                                noteBodyTv.text = "الشكوى: $note"; noteContainer.visibility = View.VISIBLE
-                                expandedNotes.add(c.orderId); noteChip.label.text = "إخفاء الشكوى"
-                            } else Toast.makeText(this@MainActivity, "لا توجد شكوى مسجلة لهذه الحالة", Toast.LENGTH_SHORT).show()
-                        } catch (_: SessionExpiredException) { noteChip.setLoading(false); markSessionExpired() }
-                        catch (e: Exception) { noteChip.setLoading(false); Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show() }
-                    }
+                    uiScope.launch { try { val note = repo.fetchCaseDetails(c.orderId, c.editUrl).visitNote; noteChip.setLoading(false); if (!note.isNullOrBlank()) { noteBodyTv.text = "الشكوى: $note"; noteContainer.visibility = View.VISIBLE; expandedNotes.add(c.orderId); noteChip.label.text = "إخفاء الشكوى" } else Toast.makeText(this@MainActivity, "لا توجد شكوى مسجلة لهذه الحالة", Toast.LENGTH_SHORT).show() } catch (_: SessionExpiredException) { noteChip.setLoading(false); markSessionExpired() } }
                 }
 
-                val detailsChip = makeChip("تفاصيل", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, "info", 12, 11f, 4, 6, 7f)
-                detailsChip.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f).apply { marginEnd = dp(5) }
-                detailsChip.root.setOnClickListener {
-                    hideKeyboard(); detailsChip.setLoading(true)
-                    uiScope.launch {
-                        try { showDetailsSheet(c, repo.fetchCaseDetails(c.orderId, c.editUrl)) }
-                        catch (_: SessionExpiredException) { markSessionExpired() }
-                        catch (e: Exception) { Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show() }
-                        finally { detailsChip.setLoading(false) }
-                    }
-                }
+                val detailsChip = makeChip("تفاصيل", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, "info", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f).apply { marginEnd = dp(5) } }
+                detailsChip.root.setOnClickListener { hideKeyboard(); detailsChip.setLoading(true); uiScope.launch { try { showDetailsSheet(c, repo.fetchCaseDetails(c.orderId, c.editUrl)) } catch (_: SessionExpiredException) { markSessionExpired() } finally { detailsChip.setLoading(false) } } }
 
-                val editChip = makeChip("نفيس", Palette.SURFACE_ALT, Palette.BORDER_LIGHT, Palette.TEXT_SECONDARY, "edit", 12, 11f, 4, 6, 7f)
-                editChip.root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
-                editChip.root.setOnClickListener {
-                    hideKeyboard()
-                    val url = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"
-                    openInternalWeb(url, "النفيس — ${c.patientId}")
-                }
+                val editChip = makeChip("نفيس", Palette.SURFACE_ALT, Palette.BORDER_LIGHT, Palette.TEXT_SECONDARY, "edit", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f) }
+                editChip.root.setOnClickListener { hideKeyboard(); val url = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"; openInternalWeb(url, "النفيس — ${c.patientId}") }
 
-                row2.addView(noteChip.root); row2.addView(detailsChip.root); row2.addView(editChip.root)
-                card.addView(row2)
+                if (prefs.getBoolean("btn_show_note", true)) row2.addView(noteChip.root)
+                if (prefs.getBoolean("btn_show_details", true)) row2.addView(detailsChip.root)
+                if (prefs.getBoolean("btn_show_edit", true)) row2.addView(editChip.root)
+                if (row2.childCount > 0) card.addView(row2)
             }
             casesContainer.addView(cardOuter)
         }
