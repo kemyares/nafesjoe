@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -47,4 +48,36 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
             allCases
         }
+
+    suspend fun fetchShareLink(editUrl: String): String? = withContext(Dispatchers.IO) {
+        val cookie = cookieProvider()
+        if (cookie.isBlank()) return@withContext null
+
+        val fullUrl = if (editUrl.startsWith("http")) editUrl else "https://omega.alnafis.com$editUrl"
+        val request = Request.Builder()
+            .url(fullUrl)
+            .header("Cookie", cookie)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@withContext null
+            val html = response.body?.string().orEmpty()
+
+            // البحث عن أي لينك PACS / SonicDICOM جوه صفحة الحالة
+            val pacsRegex = Regex("""https?://[^\s"'<>]*omegascaneg\.com[^\s"'<>]*""", RegexOption.IGNORE_CASE)
+            pacsRegex.find(html)?.value?.let { return@withContext it }
+
+            // لو لينك الشير على دومين تاني جوه حقل input أو textarea
+            val doc = Jsoup.parse(html)
+            for (input in doc.select("input[value], textarea")) {
+                val v = if (input.tagName() == "textarea") input.text().trim() else input.attr("value").trim()
+                if (v.startsWith("http://") || v.startsWith("https://")) {
+                    return@withContext v
+                }
+            }
+            null
+        }
+    }
 }
