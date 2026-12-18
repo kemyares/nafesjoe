@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -30,6 +31,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -44,6 +46,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,10 +63,10 @@ class MainActivity : AppCompatActivity() {
 
     private var allCases: List<RadiationCase> = emptyList()
     private var currentModality = "ALL"
-    private var currentStatus = 2 // 2 = جديدة (غير مؤكدة)
+    private var currentStatus = 2
     private var selectedCal: Calendar = Calendar.getInstance()
     private var searchQuery = ""
-    private var isPacsWebMode = false
+    private var isExternalWebMode = false
 
     private lateinit var casesContainer: LinearLayout
     private lateinit var statsText: TextView
@@ -73,7 +77,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webActionBtn: Button
     private lateinit var mainPanel: LinearLayout
 
-    // تحديث تلقائي كل 60 ثانية أثناء فتح التطبيق
     private val autoRefreshHandler = Handler(Looper.getMainLooper())
     private val autoRefreshRunnable = object : Runnable {
         override fun run() {
@@ -106,7 +109,6 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#121212"))
         }
 
-        // --- لوحة الحالات الرئيسية ---
         mainPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
@@ -116,7 +118,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(20, 28, 20, 12)
         }
 
-        // 1. الشريط العلوي: العنوان + الإعدادات + تسجيل الدخول
+        // 1. الشريط العلوي
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -134,9 +136,10 @@ class MainActivity : AppCompatActivity() {
             text = "⚙️"
             setBackgroundColor(Color.parseColor("#2A2A2A"))
             setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = 8
-            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 8 }
             setOnClickListener { showSettingsDialog() }
         }
 
@@ -152,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(loginBtn)
         mainPanel.addView(headerRow)
 
-        // 2. صف التاريخ: سهم يوم سابق + زرار التقويم + سهم يوم تالي
+        // 2. صف التاريخ
         val dateRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -256,7 +259,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(Color.parseColor("#888888"))
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#1E1E1E"))
-            setPadding(24, 18, 24, 18)
+            setPadding(24, 16, 24, 16)
             isSingleLine = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -273,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         }
         mainPanel.addView(searchBox)
 
-        // 5. شريط إحصائيات الشيفت
+        // 5. شريط الإحصائيات (بعدد الفحوصات + عدد المرضى)
         statsText = TextView(this).apply {
             text = "جاري التحميل..."
             setTextColor(Color.parseColor("#B0BEC5"))
@@ -288,7 +291,7 @@ class MainActivity : AppCompatActivity() {
         }
         mainPanel.addView(statsText)
 
-        // 6. قائمة الحالات مع السحب للتحديث
+        // 6. قائمة الحالات
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -306,7 +309,7 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.addView(scrollView)
         mainPanel.addView(swipeRefresh)
 
-        // --- شاشة WebView (لتسجيل الدخول أو فتح PACS داخليًا) ---
+        // --- WebView (تسجيل الدخول / PACS داخلي / صفحة الحالة في النفيس) ---
         webContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -321,7 +324,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#2E7D32"))
             setTextColor(Color.WHITE)
             setOnClickListener {
-                if (isPacsWebMode) {
+                if (isExternalWebMode) {
                     webContainer.visibility = View.GONE
                     mainPanel.visibility = View.VISIBLE
                 } else {
@@ -345,7 +348,7 @@ class MainActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (isPacsWebMode) return
+                    if (isExternalWebMode) return
                     val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
                     val loggedIn = url != null &&
                             !url.contains("login", ignoreCase = true) &&
@@ -407,48 +410,111 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSettingsDialog() {
+        val liveShift = prefs.getBoolean("live_shift_enabled", false)
         val notifEnabled = prefs.getBoolean("notifications_enabled", true)
         val notifyModality = prefs.getString("notify_modality", "ALL") ?: "ALL"
         val internalPacs = prefs.getBoolean("internal_pacs", false)
 
         val items = arrayOf(
+            "وضع الشيفت المباشر (فحص كل دقيقة): ${if (liveShift) "شغال 🟢" else "متوقف ⚪"}",
             "التنبيهات في الخلفية: ${if (notifEnabled) "مفعّلة 🔔" else "متوقفة 🔕"}",
             "نوع التنبيهات: $notifyModality (اضغط للتغيير)",
-            "فتح الـ PACS: ${if (internalPacs) "داخل التطبيق" else "في المتصفح (Chrome)"}"
+            "فتح الـ PACS: ${if (internalPacs) "داخل التطبيق" else "في المتصفح (Chrome)"}",
+            "📋 نسخ تقرير الشيفت (Shift Report)"
         )
 
         AlertDialog.Builder(this)
             .setTitle("إعدادات التطبيق والشيفت")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> toggleLiveShift(!liveShift)
+                    1 -> {
                         val newVal = !notifEnabled
                         prefs.edit().putBoolean("notifications_enabled", newVal).apply()
-                        Toast.makeText(
-                            this,
-                            if (newVal) "تم تفعيل التنبيهات" else "تم كتم التنبيهات",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(this, if (newVal) "تم تفعيل التنبيهات" else "تم كتم التنبيهات", Toast.LENGTH_SHORT).show()
                     }
-                    1 -> {
+                    2 -> {
                         val mods = arrayOf("ALL", "CT", "MRI", "CR")
                         val nextIdx = (mods.indexOf(notifyModality) + 1) % mods.size
                         prefs.edit().putString("notify_modality", mods[nextIdx]).apply()
                         Toast.makeText(this, "تنبيهات: ${mods[nextIdx]}", Toast.LENGTH_SHORT).show()
                     }
-                    2 -> {
+                    3 -> {
                         val newVal = !internalPacs
                         prefs.edit().putBoolean("internal_pacs", newVal).apply()
-                        Toast.makeText(
-                            this,
-                            if (newVal) "سيتم فتح PACS داخل التطبيق" else "سيتم فتح PACS في المتصفح",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(this, if (newVal) "سيتم فتح PACS داخل التطبيق" else "سيتم فتح PACS في المتصفح", Toast.LENGTH_SHORT).show()
                     }
+                    4 -> copyShiftReport()
                 }
             }
             .setNegativeButton("إغلاق", null)
             .show()
+    }
+
+    private fun toggleLiveShift(enable: Boolean) {
+        prefs.edit().putBoolean("live_shift_enabled", enable).apply()
+        val intent = Intent(this, ShiftMonitorService::class.java)
+        if (enable) {
+            ContextCompat.startForegroundService(this, intent)
+            Toast.makeText(this, "تم تشغيل وضع الشيفت المباشر (فحص كل دقيقة)", Toast.LENGTH_SHORT).show()
+        } else {
+            stopService(intent)
+            Toast.makeText(this, "تم إيقاف وضع الشيفت المباشر", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun copyShiftReport() {
+        val totalExams = allCases.size
+        val uniquePatients = allCases.map { it.patientId }.distinct().size
+        val ctAll = allCases.filter { it.modality == "CT" }
+        val ctContrast = ctAll.count { it.isContrast }
+        val ctPlain = ctAll.size - ctContrast
+        val mriCount = allCases.count { it.modality == "MRI" }
+        val crCount = allCases.count { it.modality == "CR" }
+        val statusLabel = when (currentStatus) {
+            2 -> "جديدة (غير مؤكدة)"
+            1 -> "مؤكدة"
+            else -> "الكل"
+        }
+
+        val report = """
+            تقرير حالات الأشعة (${selectedDateStr()})
+            الحالة: $statusLabel
+            --------------------
+            إجمالي الفحوصات: $totalExams
+            عدد المرضى: $uniquePatients
+            CT (مقطعية): ${ctAll.size} (بصبغة: $ctContrast | بدون: $ctPlain)
+            MRI (رنين): $mriCount
+            CR (عادية): $crCount
+        """.trimIndent()
+
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("ShiftReport", report))
+        Toast.makeText(this, "تم نسخ تقرير الشيفت للحافظة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showQrDialog(patientName: String, link: String) {
+        try {
+            val size = 650
+            val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, size, size)
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+            for (x in 0 until size) {
+                for (y in 0 until size) {
+                    bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+                }
+            }
+            val imageView = ImageView(this).apply {
+                setImageBitmap(bmp)
+                setPadding(24, 24, 24, 24)
+            }
+            AlertDialog.Builder(this)
+                .setTitle("QR الأشعة — $patientName")
+                .setView(imageView)
+                .setPositiveButton("إغلاق", null)
+                .show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "خطأ في إنشاء QR: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun saveCookieAndOpenCases(cookies: String) {
@@ -460,21 +526,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLoginWebView() {
-        isPacsWebMode = false
+        isExternalWebMode = false
         webActionBtn.text = "تم تسجيل الدخول — عرض الحالات"
         mainPanel.visibility = View.GONE
         webContainer.visibility = View.VISIBLE
         webView.loadUrl("https://omega.alnafis.com")
     }
 
+    private fun openInternalWeb(url: String, titleBtn: String) {
+        isExternalWebMode = true
+        webActionBtn.text = titleBtn
+        mainPanel.visibility = View.GONE
+        webContainer.visibility = View.VISIBLE
+        webView.loadUrl(url)
+    }
+
     private fun openPacsUrl(url: String) {
         val internalPacs = prefs.getBoolean("internal_pacs", false)
         if (internalPacs) {
-            isPacsWebMode = true
-            webActionBtn.text = "✖ إغلاق العارض والعودة للحالات"
-            mainPanel.visibility = View.GONE
-            webContainer.visibility = View.VISIBLE
-            webView.loadUrl(url)
+            openInternalWeb(url, "✖ إغلاق العارض والعودة للحالات")
         } else {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
@@ -525,11 +595,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderCases() {
         casesContainer.removeAllViews()
 
-        // تحديث عدّادات الشيفت
+        val totalExams = allCases.size
+        val totalPatients = allCases.map { it.patientId }.distinct().size
         val ctCount = allCases.count { it.modality == "CT" }
         val mriCount = allCases.count { it.modality == "MRI" }
         val crCount = allCases.count { it.modality == "CR" }
-        statsText.text = "الكل: ${allCases.size}  |  CT: $ctCount  |  MRI: $mriCount  |  CR: $crCount"
+        statsText.text = "فحوصات: $totalExams (مرضى: $totalPatients) | CT: $ctCount | MRI: $mriCount | CR: $crCount"
 
         val filtered = allCases.filter { c ->
             val modMatch = (currentModality == "ALL" || c.modality == currentModality)
@@ -552,138 +623,214 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        for (c in filtered) {
+        val groupedByPatient = filtered.groupBy { it.patientId }
+
+        for ((patientId, patientCases) in groupedByPatient) {
+            val first = patientCases.first()
+            val hasContrast = patientCases.any { it.isContrast }
+            val hasEmergency = patientCases.any { it.isEmergency }
+
+            val cardBg = when {
+                hasEmergency -> "#2D1618"
+                hasContrast -> "#2A2112"
+                else -> "#1E1E1E"
+            }
+
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#1E1E1E"))
+                setBackgroundColor(Color.parseColor(cardBg))
                 setPadding(20, 18, 20, 18)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 14 }
+                ).apply { bottomMargin = 16 }
             }
 
-            val title = TextView(this).apply {
-                text = "[${c.modality}]  ${c.patientId} - ${c.patientName}"
+            val patientHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val patientTitle = TextView(this).apply {
+                val countTag = if (patientCases.size > 1) " (${patientCases.size} فحوصات)" else ""
+                text = "${first.patientName}\nكود: $patientId$countTag"
                 setTextColor(Color.parseColor("#90CAF9"))
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
 
-            val exam = TextView(this).apply {
-                text = c.examName
-                setTextColor(Color.parseColor("#E0E0E0"))
-                textSize = 14f
-                setPadding(0, 6, 0, 12)
-            }
-
-            val actionsRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            }
-
-            // 1. فتح PACS بالكود
-            val openViewerBtn = Button(this).apply {
-                text = "كود: ${c.patientId}"
+            val openPacsBtn = Button(this).apply {
+                text = "PACS: $patientId"
                 textSize = 12f
                 setBackgroundColor(Color.parseColor("#1565C0"))
                 setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 6
-                }
                 setOnClickListener {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("PatientID", c.patientId))
-                    val viewerUrl = "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(c.patientId)}"
+                    clipboard.setPrimaryClip(ClipData.newPlainText("PatientID", patientId))
+                    val viewerUrl = "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}"
                     openPacsUrl(viewerUrl)
                 }
             }
 
-            // 2. سحب وفتح لينك الشير
-            val shareLinkBtn = Button(this).apply {
-                text = "لينك الشير"
-                textSize = 12f
-                setBackgroundColor(Color.parseColor("#2E7D32"))
-                setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 6
+            patientHeader.addView(patientTitle)
+            patientHeader.addView(openPacsBtn)
+            card.addView(patientHeader)
+
+            for (c in patientCases) {
+                val divider = View(this).apply {
+                    setBackgroundColor(Color.parseColor("#333333"))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 2).apply {
+                        topMargin = 12
+                        bottomMargin = 10
+                    }
                 }
-                setOnClickListener {
-                    text = "..."
-                    isEnabled = false
-                    CoroutineScope(Dispatchers.Main).launch {
-                        try {
-                            val link = repo.fetchShareLink(c.editUrl)
-                            if (!link.isNullOrBlank()) {
-                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("ShareLink", link))
-                                Toast.makeText(this@MainActivity, "تم نسخ وفتح لينك الشير", Toast.LENGTH_SHORT).show()
-                                openPacsUrl(link)
-                            } else {
-                                Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
+                card.addView(divider)
+
+                val tags = mutableListOf("[${c.modality}]")
+                if (c.isContrast) tags.add("💉 صبغة")
+                if (c.is3D) tags.add("🧊 3D")
+                if (c.isEmergency) tags.add("🚨 طوارئ")
+
+                val examView = TextView(this).apply {
+                    text = "${tags.joinToString("  ")} — ${c.examName}"
+                    setTextColor(
+                        when {
+                            c.isEmergency -> Color.parseColor("#FF8A80")
+                            c.isContrast -> Color.parseColor("#FFD180")
+                            else -> Color.parseColor("#E0E0E0")
+                        }
+                    )
+                    textSize = 14f
+                    setPadding(0, 0, 0, 8)
+                }
+                card.addView(examView)
+
+                val actionsRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+
+                val shareBtn = Button(this).apply {
+                    text = "شير"
+                    textSize = 11f
+                    setBackgroundColor(Color.parseColor("#2E7D32"))
+                    setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                    setOnClickListener {
+                        text = "..."
+                        isEnabled = false
+                        CoroutineScope(Dispatchers.Main).launch {
+                            try {
+                                val link = repo.fetchShareLink(c.editUrl)
+                                if (!link.isNullOrBlank()) {
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("ShareLink", link))
+                                    Toast.makeText(this@MainActivity, "تم نسخ وفتح لينك الشير", Toast.LENGTH_SHORT).show()
+                                    openPacsUrl(link)
+                                } else {
+                                    Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                text = "شير"
+                                isEnabled = true
                             }
-                        } catch (e: Exception) {
-                            Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
-                        } finally {
-                            text = "لينك الشير"
-                            isEnabled = true
                         }
                     }
                 }
-            }
 
-            // 3. مشاركة مباشرة على واتساب
-            val whatsappBtn = Button(this).apply {
-                text = "واتساب"
-                textSize = 12f
-                setBackgroundColor(Color.parseColor("#00695C"))
-                setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
-                setOnClickListener {
-                    text = "..."
-                    isEnabled = false
-                    CoroutineScope(Dispatchers.Main).launch {
-                        try {
-                            val link = repo.fetchShareLink(c.editUrl)
-                            if (!link.isNullOrBlank()) {
-                                val msg = "المريض: ${c.patientName}\nالفحص: ${c.examName}\nرابط الأشعة:\n$link"
-                                val waIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, msg)
-                                    setPackage("com.whatsapp")
-                                }
-                                try {
-                                    startActivity(waIntent)
-                                } catch (e: Exception) {
-                                    val fallback = Intent(Intent.ACTION_SEND).apply {
+                val waBtn = Button(this).apply {
+                    text = "واتساب"
+                    textSize = 11f
+                    setBackgroundColor(Color.parseColor("#00695C"))
+                    setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                    setOnClickListener {
+                        text = "..."
+                        isEnabled = false
+                        CoroutineScope(Dispatchers.Main).launch {
+                            try {
+                                val link = repo.fetchShareLink(c.editUrl)
+                                if (!link.isNullOrBlank()) {
+                                    val msg = "المريض: ${c.patientName}\nكود المريض: ${c.patientId}\nالفحص: ${c.examName}\nرابط الأشعة:\n$link"
+                                    val waIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, msg)
+                                        setPackage("com.whatsapp")
                                     }
-                                    startActivity(Intent.createChooser(fallback, "مشاركة رابط الأشعة"))
+                                    try {
+                                        startActivity(waIntent)
+                                    } catch (_: Exception) {
+                                        val fallback = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, msg)
+                                        }
+                                        startActivity(Intent.createChooser(fallback, "مشاركة رابط الأشعة"))
+                                    }
+                                } else {
+                                    Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
                                 }
-                            } else {
-                                Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                text = "واتساب"
+                                isEnabled = true
                             }
-                        } catch (e: Exception) {
-                            Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
-                        } finally {
-                            text = "واتساب"
-                            isEnabled = true
                         }
                     }
                 }
+
+                val qrBtn = Button(this).apply {
+                    text = "QR"
+                    textSize = 11f
+                    setBackgroundColor(Color.parseColor("#455A64"))
+                    setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f).apply { marginEnd = 4 }
+                    setOnClickListener {
+                        text = "..."
+                        isEnabled = false
+                        CoroutineScope(Dispatchers.Main).launch {
+                            try {
+                                val link = repo.fetchShareLink(c.editUrl)
+                                if (!link.isNullOrBlank()) {
+                                    showQrDialog(c.patientName, link)
+                                } else {
+                                    Toast.makeText(this@MainActivity, "مفيش لينك شير للحالة دي", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "خطأ: ${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                text = "QR"
+                                isEnabled = true
+                            }
+                        }
+                    }
+                }
+
+                val editBtn = Button(this).apply {
+                    text = "النفيس"
+                    textSize = 11f
+                    setBackgroundColor(Color.parseColor("#37474F"))
+                    setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f)
+                    setOnClickListener {
+                        val editFullUrl = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"
+                        openInternalWeb(editFullUrl, "✖ إغلاق والعودة للحالات")
+                    }
+                }
+
+                actionsRow.addView(shareBtn)
+                actionsRow.addView(waBtn)
+                actionsRow.addView(qrBtn)
+                actionsRow.addView(editBtn)
+                card.addView(actionsRow)
             }
 
-            actionsRow.addView(openViewerBtn)
-            actionsRow.addView(shareLinkBtn)
-            actionsRow.addView(whatsappBtn)
-
-            card.addView(title)
-            card.addView(exam)
-            card.addView(actionsRow)
             casesContainer.addView(card)
         }
     }
