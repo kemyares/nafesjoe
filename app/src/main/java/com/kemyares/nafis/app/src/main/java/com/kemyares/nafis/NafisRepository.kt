@@ -7,49 +7,56 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class NafisRepository(private val cookieProvider: () -> String) {
     private val client = OkHttpClient()
 
-    suspend fun fetchCases(status: Int = 2, category: Int = 0, daysAgo: Int = 0): List<RadiationCase> =
-        withContext(Dispatchers.IO) {
-            val cookie = cookieProvider()
-            if (cookie.isBlank()) return@withContext emptyList()
+    fun todayDateStr(): String {
+        return SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH).format(Date())
+    }
 
-            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }
-            val dateStr = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH).format(cal.time)
+    suspend fun fetchCases(
+        status: Int = 2,
+        category: Int = 0,
+        dateStr: String = todayDateStr(),
+        nameQuery: String = ""
+    ): List<RadiationCase> = withContext(Dispatchers.IO) {
+        val cookie = cookieProvider()
+        if (cookie.isBlank()) return@withContext emptyList()
 
-            val allCases = mutableListOf<RadiationCase>()
-            var page = 1
-            var totalPages = 1
+        val encodedName = URLEncoder.encode(nameQuery, "UTF-8")
+        val allCases = mutableListOf<RadiationCase>()
+        var page = 1
+        var totalPages = 1
 
-            while (page <= totalPages) {
-                val url = "https://omega.alnafis.com/his/search_patient_radiation/" +
-                        "?page=$page&initial_again=true&category=$category&status=$status" +
-                        "&to_date=$dateStr&from_date=$dateStr&to_time=&from_time=&name=" +
-                        "&X-Requested-With=XMLHttpRequest&_=${System.currentTimeMillis()}"
+        while (page <= totalPages) {
+            val url = "https://omega.alnafis.com/his/search_patient_radiation/" +
+                    "?page=$page&initial_again=true&category=$category&status=$status" +
+                    "&to_date=$dateStr&from_date=$dateStr&to_time=&from_time=&name=$encodedName" +
+                    "&X-Requested-With=XMLHttpRequest&_=${System.currentTimeMillis()}"
 
-                val request = Request.Builder()
-                    .url(url)
-                    .header("Cookie", cookie)
-                    .header("X-Requested-With", "XMLHttpRequest")
-                    .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
-                    .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("Cookie", cookie)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
+                .build()
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@withContext allCases
-                    val html = response.body?.string().orEmpty()
-                    val result = NafisParser.parse(html)
-                    allCases.addAll(result.cases)
-                    totalPages = result.totalPages
-                    page++
-                }
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext allCases
+                val html = response.body?.string().orEmpty()
+                val result = NafisParser.parse(html)
+                allCases.addAll(result.cases)
+                totalPages = result.totalPages
+                page++
             }
-            allCases
         }
+        allCases
+    }
 
     private fun extractCsrfToken(cookie: String): String {
         return Regex("""csrftoken=([^;]+)""").find(cookie)?.groupValues?.get(1)?.trim().orEmpty()
@@ -62,11 +69,9 @@ class NafisRepository(private val cookieProvider: () -> String) {
     }
 
     private fun extractLinkFromHtml(html: String): String? {
-        // 1. البحث عن رابط SonicDICOM / omegascaneg وتنظيف رموز الـ HTML مثل &amp;
         val pacsRegex = Regex("""https?://[^\s"'<>]*omegascaneg\.com[^\s"'<>]*""", RegexOption.IGNORE_CASE)
         pacsRegex.find(html)?.value?.let { return cleanUrl(it) }
 
-        // 2. البحث جوه حقول الإدخال (input / textarea) مع استبعاد روابط النفيس نفسه
         val doc = Jsoup.parse(html)
         for (el in doc.select("input[value], textarea, a[href]")) {
             val v = when (el.tagName()) {
@@ -91,7 +96,6 @@ class NafisRepository(private val cookieProvider: () -> String) {
         val fullUrl = if (editUrl.startsWith("http")) editUrl else "https://omega.alnafis.com$editUrl"
         val csrf = extractCsrfToken(cookie)
 
-        // المحاولة الأولى: GET
         val getReq = Request.Builder()
             .url(fullUrl)
             .header("Cookie", cookie)
@@ -105,7 +109,6 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
         }
 
-        // المحاولة الثانية: POST
         val postReq = Request.Builder()
             .url(fullUrl)
             .post(FormBody.Builder().build())
