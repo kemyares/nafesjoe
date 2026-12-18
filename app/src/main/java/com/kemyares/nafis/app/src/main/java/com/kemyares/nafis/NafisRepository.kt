@@ -2,6 +2,7 @@ package com.kemyares.nafis
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -49,35 +50,70 @@ class NafisRepository(private val cookieProvider: () -> String) {
             allCases
         }
 
+    private fun extractCsrfToken(cookie: String): String {
+        return Regex("""csrftoken=([^;]+)""").find(cookie)?.groupValues?.get(1)?.trim().orEmpty()
+    }
+
+    private fun extractLinkFromHtml(html: String): String? {
+        // 1. البحث عن رابط SonicDICOM / omegascaneg
+        val pacsRegex = Regex("""https?://[^\s"'<>]*omegascaneg\.com[^\s"'<>]*""", RegexOption.IGNORE_CASE)
+        pacsRegex.find(html)?.value?.let { return it }
+
+        // 2. البحث جوه حقول الإدخال (input / textarea) مع استبعاد روابط النفيس نفسه
+        val doc = Jsoup.parse(html)
+        for (el in doc.select("input[value], textarea, a[href]")) {
+            val v = when (el.tagName()) {
+                "textarea" -> el.text().trim()
+                "a" -> el.attr("href").trim()
+                else -> el.attr("value").trim()
+            }
+            if ((v.startsWith("http://") || v.startsWith("https://")) &&
+                !v.contains("alnafis.com", ignoreCase = true) &&
+                !v.contains("w3.org", ignoreCase = true)
+            ) {
+                return v
+            }
+        }
+        return null
+    }
+
     suspend fun fetchShareLink(editUrl: String): String? = withContext(Dispatchers.IO) {
         val cookie = cookieProvider()
         if (cookie.isBlank()) return@withContext null
 
         val fullUrl = if (editUrl.startsWith("http")) editUrl else "https://omega.alnafis.com$editUrl"
-        val request = Request.Builder()
+        val csrf = extractCsrfToken(cookie)
+
+        // المحاولة الأولى: GET
+        val getReq = Request.Builder()
             .url(fullUrl)
             .header("Cookie", cookie)
             .header("X-Requested-With", "XMLHttpRequest")
             .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
             .build()
 
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val html = response.body?.string().orEmpty()
-
-            // البحث عن أي لينك PACS / SonicDICOM جوه صفحة الحالة
-            val pacsRegex = Regex("""https?://[^\s"'<>]*omegascaneg\.com[^\s"'<>]*""", RegexOption.IGNORE_CASE)
-            pacsRegex.find(html)?.value?.let { return@withContext it }
-
-            // لو لينك الشير على دومين تاني جوه حقل input أو textarea
-            val doc = Jsoup.parse(html)
-            for (input in doc.select("input[value], textarea")) {
-                val v = if (input.tagName() == "textarea") input.text().trim() else input.attr("value").trim()
-                if (v.startsWith("http://") || v.startsWith("https://")) {
-                    return@withContext v
-                }
+        client.newCall(getReq).execute().use { res ->
+            if (res.isSuccessful) {
+                extractLinkFromHtml(res.body?.string().orEmpty())?.let { return@withContext it }
             }
-            null
         }
+
+        // المحاولة الثانية: POST (زي ما هو مكتوب في method="POST" في النفيس)
+        val postReq = Request.Builder()
+            .url(fullUrl)
+            .post(FormBody.Builder().build())
+            .header("Cookie", cookie)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("X-CSRFToken", csrf)
+            .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
+            .build()
+
+        client.newCall(postReq).execute().use { res ->
+            if (res.isSuccessful) {
+                extractLinkFromHtml(res.body?.string().orEmpty())?.let { return@withContext it }
+            }
+        }
+
+        null
     }
 }
