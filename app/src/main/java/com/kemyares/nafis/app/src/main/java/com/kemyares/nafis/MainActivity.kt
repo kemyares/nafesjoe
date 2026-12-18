@@ -1346,7 +1346,7 @@ class MainActivity : AppCompatActivity() {
         ) { dialog.dismiss(); sendShiftHandover() })
 
         container.addView(makeSheetOptionRow(
-            "تقرير الشيفت", "إجمالي الفحوصات وتفصيل كل جهاز مع خيارات التخصيص", iconKind = "report",
+            "تقرير الشيفت", "إجمالي الفحوصات والمرضى وتفصيل كل جهاز", iconKind = "report",
             iconColor = Palette.TEAL_TEXT, trailingText = "عرض", trailingBg = Palette.TEAL_SOFT_BG, trailingColor = Palette.TEAL_TEXT
         ) { dialog.dismiss(); showShiftReportSheet() })
 
@@ -1925,10 +1925,12 @@ class MainActivity : AppCompatActivity() {
 
         fun buildReportText(): String {
             val totalExams = allCases.size
+            val uniquePatients = allCases.map { it.patientId }.distinct().size
             val ampoules = allCases.filter { it.isContrastAmpoule }
             val ctAmpoules = ampoules.count { it.modality == "CT" }
             val mriAmpoules = ampoules.count { it.modality == "MRI" }
-            val otherAmpoules = ampoules.size - ctAmpoules - mriAmpoules
+            val crAmpoules = ampoules.count { it.modality == "CR" }
+            val otherAmpoules = ampoules.size - ctAmpoules - mriAmpoules - crAmpoules
 
             val mriAll = allCases.filter { it.modality == "MRI" }
             val mriScans = mriAll.filter { !it.isContrastAmpoule }
@@ -1942,8 +1944,11 @@ class MainActivity : AppCompatActivity() {
             val ctContrast = ctScans.count { it.isContrast || ctContrastPts.contains(it.patientId) }
             val ctPlain = ctScans.size - ctContrast
 
-            val crScans = allCases.filter { it.modality == "CR" && !it.isContrastAmpoule }
-            val otherScans = allCases.filter { it.modality == "OTHER" && !it.isContrastAmpoule }
+            val crAll = allCases.filter { it.modality == "CR" }
+            val crScans = crAll.filter { !it.isContrastAmpoule }
+
+            val otherAll = allCases.filter { it.modality == "OTHER" }
+            val otherScans = otherAll.filter { !it.isContrastAmpoule }
 
             val rlm = "\u200F"
             fun b(s: String) = if (useBold) "*$s*" else s
@@ -1965,30 +1970,35 @@ class MainActivity : AppCompatActivity() {
                 appendLine("${rlm}الحالة: ${b(statusLabel)}")
                 appendLine("────────────────")
                 appendLine("${rlm}إجمالي الفحوصات: ${b(totalExams.toString())}")
+                appendLine("${rlm}إجمالي المرضى: ${b(uniquePatients.toString())}")
                 appendLine("────────────────")
 
-                // 1. إجمالي MRI + تفصيل فحوصاته
-                if (!hideZeros || mriScans.isNotEmpty()) {
+                // 1. إجمالي MRI (الفحوصات + أمبولات الصبغة) + تفصيل فحوصاته
+                if (!hideZeros || mriAll.isNotEmpty()) {
+                    val ampPart = if (mriAmpoules > 0) " [فحوصات: ${mriScans.size} + أمبولات: $mriAmpoules]" else ""
                     val detail = if (showContrastBreakdown) " (صبغة: $mriContrast | بدون: $mriPlain)" else ""
-                    appendLine("${rlm}🧲 ${b("إجمالي الرنين (MRI): ${mriScans.size}")}$detail")
+                    appendLine("${rlm}🧲 ${b("إجمالي الرنين (MRI): ${mriAll.size}")}$ampPart$detail")
                     appendExamBreakdown(mriScans)
                 }
 
-                // 2. إجمالي CT + تفصيل فحوصاته
-                if (!hideZeros || ctScans.isNotEmpty()) {
+                // 2. إجمالي CT (الفحوصات + أمبولات الصبغة) + تفصيل فحوصاته
+                if (!hideZeros || ctAll.isNotEmpty()) {
+                    val ampPart = if (ctAmpoules > 0) " [فحوصات: ${ctScans.size} + أمبولات: $ctAmpoules]" else ""
                     val detail = if (showContrastBreakdown) " (صبغة: $ctContrast | بدون: $ctPlain)" else ""
-                    appendLine("${rlm}🩻 ${b("إجمالي المقطعية (CT): ${ctScans.size}")}$detail")
+                    appendLine("${rlm}🩻 ${b("إجمالي المقطعية (CT): ${ctAll.size}")}$ampPart$detail")
                     appendExamBreakdown(ctScans)
                 }
 
-                // 3. إجمالي CR + تفصيل فحوصاته
-                if (!hideZeros || crScans.isNotEmpty()) {
-                    appendLine("${rlm}🦴 ${b("إجمالي العادية (CR): ${crScans.size}")}")
+                // 3. إجمالي CR (الفحوصات + أمبولات إن وجدت) + تفصيل فحوصاته
+                if (!hideZeros || crAll.isNotEmpty()) {
+                    val ampPart = if (crAmpoules > 0) " [فحوصات: ${crScans.size} + أمبولات: $crAmpoules]" else ""
+                    appendLine("${rlm}🦴 ${b("إجمالي العادية (CR): ${crAll.size}")}$ampPart")
                     appendExamBreakdown(crScans)
                 }
 
-                if (otherScans.isNotEmpty()) {
-                    appendLine("${rlm}• ${b("فحوصات أخرى: ${otherScans.size}")}")
+                if (otherAll.isNotEmpty()) {
+                    val ampPart = if (otherAmpoules > 0) " [فحوصات: ${otherScans.size} + أمبولات: $otherAmpoules]" else ""
+                    appendLine("${rlm}• ${b("فحوصات أخرى: ${otherAll.size}")}$ampPart")
                     appendExamBreakdown(otherScans)
                 }
 
@@ -1996,6 +2006,7 @@ class MainActivity : AppCompatActivity() {
                     val parts = mutableListOf<String>()
                     if (!hideZeros || mriAmpoules > 0) parts.add("رنين: $mriAmpoules")
                     if (!hideZeros || ctAmpoules > 0) parts.add("مقطعية: $ctAmpoules")
+                    if (crAmpoules > 0) parts.add("عادية: $crAmpoules")
                     if (otherAmpoules > 0) parts.add("أخرى: $otherAmpoules")
                     val sub = if (parts.isNotEmpty()) " (${parts.joinToString(" | ")})" else ""
                     appendLine("────────────────")
