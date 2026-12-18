@@ -9,7 +9,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
 
-        // لو المستخدم قافل التنبيهات (Mute)
         if (!prefs.getBoolean("notifications_enabled", true)) {
             return Result.success()
         }
