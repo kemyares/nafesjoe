@@ -17,10 +17,12 @@ data class RadiationCase(
 
     val isContrast: Boolean
         get() {
-            val noContrast = examName.contains("بدون صبغ") || examName.contains("بغير صبغ")
+            val noContrast = examName.contains("بدون صبغ") ||
+                    examName.contains("بغير صبغ") ||
+                    examName.contains("دون صبغ")
             if (noContrast) return false
-            return examName.contains("بصبغ") || examName.contains("بالصبغ") ||
-                    examName.contains("مع صبغ") || examName.contains("contrast", ignoreCase = true)
+            return examName.contains("صبغ") ||
+                    examName.contains("contrast", ignoreCase = true)
         }
 
     val is3D: Boolean
