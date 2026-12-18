@@ -25,6 +25,16 @@ data class RadiationCase(
                     examName.contains("contrast", ignoreCase = true)
         }
 
+    val isContrastAmpoule: Boolean
+        get() {
+            val hasAmpouleWord = examName.contains("امبول") ||
+                    examName.contains("أمبول") ||
+                    examName.contains("فيال") ||
+                    examName.contains("ampoule", ignoreCase = true) ||
+                    examName.contains("vial", ignoreCase = true)
+            return hasAmpouleWord && (examName.contains("صبغ") || examName.contains("contrast", ignoreCase = true))
+        }
+
     val is3D: Boolean
         get() = examName.contains("ثلاثي") || examName.contains("3D", ignoreCase = true)
 
