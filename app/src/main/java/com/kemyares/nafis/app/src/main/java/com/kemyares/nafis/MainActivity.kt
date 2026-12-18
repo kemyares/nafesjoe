@@ -276,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         }
         mainPanel.addView(searchBox)
 
-        // 5. شريط الإحصائيات (بعدد الفحوصات + عدد المرضى)
+        // 5. شريط الإحصائيات
         statsText = TextView(this).apply {
             text = "جاري التحميل..."
             setTextColor(Color.parseColor("#B0BEC5"))
@@ -298,7 +298,10 @@ class MainActivity : AppCompatActivity() {
                 0,
                 1f
             )
-            setOnRefreshListener { loadCases() }
+            setOnRefreshListener {
+                repo.clearCache()
+                loadCases()
+            }
         }
 
         val scrollView = ScrollView(this)
@@ -309,7 +312,7 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.addView(scrollView)
         mainPanel.addView(swipeRefresh)
 
-        // --- WebView (تسجيل الدخول / PACS داخلي / صفحة الحالة في النفيس) ---
+        // --- WebView ---
         webContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -702,9 +705,31 @@ class MainActivity : AppCompatActivity() {
                         }
                     )
                     textSize = 14f
-                    setPadding(0, 0, 0, 8)
+                    setPadding(0, 0, 0, 6)
                 }
                 card.addView(examView)
+
+                // عرض الشكوى (ملاحظة الزيارة) تلقائيًا في الحالات المؤكدة
+                val noteView = TextView(this).apply {
+                    visibility = View.GONE
+                    setTextColor(Color.parseColor("#A5D6A7"))
+                    textSize = 13f
+                    setPadding(0, 0, 0, 8)
+                }
+                card.addView(noteView)
+
+                if (currentStatus == 1 || currentStatus == 0) {
+                    CoroutineScope(Dispatchers.Main).launch {
+                        try {
+                            val details = repo.fetchCaseDetails(c.orderId, c.editUrl)
+                            if (!details.visitNote.isNullOrBlank()) {
+                                noteView.text = "📝 الشكوى: ${details.visitNote}"
+                                noteView.visibility = View.VISIBLE
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
 
                 val actionsRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -725,7 +750,8 @@ class MainActivity : AppCompatActivity() {
                         isEnabled = false
                         CoroutineScope(Dispatchers.Main).launch {
                             try {
-                                val link = repo.fetchShareLink(c.editUrl)
+                                val details = repo.fetchCaseDetails(c.orderId, c.editUrl)
+                                val link = details.shareLink
                                 if (!link.isNullOrBlank()) {
                                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("ShareLink", link))
@@ -755,9 +781,11 @@ class MainActivity : AppCompatActivity() {
                         isEnabled = false
                         CoroutineScope(Dispatchers.Main).launch {
                             try {
-                                val link = repo.fetchShareLink(c.editUrl)
+                                val details = repo.fetchCaseDetails(c.orderId, c.editUrl)
+                                val link = details.shareLink
                                 if (!link.isNullOrBlank()) {
-                                    val msg = "المريض: ${c.patientName}\nكود المريض: ${c.patientId}\nالفحص: ${c.examName}\nرابط الأشعة:\n$link"
+                                    val noteLine = if (!details.visitNote.isNullOrBlank()) "\nالشكوى: ${details.visitNote}" else ""
+                                    val msg = "المريض: ${c.patientName}\nكود المريض: ${c.patientId}\nالفحص: ${c.examName}$noteLine\nرابط الأشعة:\n$link"
                                     val waIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, msg)
@@ -796,7 +824,8 @@ class MainActivity : AppCompatActivity() {
                         isEnabled = false
                         CoroutineScope(Dispatchers.Main).launch {
                             try {
-                                val link = repo.fetchShareLink(c.editUrl)
+                                val details = repo.fetchCaseDetails(c.orderId, c.editUrl)
+                                val link = details.shareLink
                                 if (!link.isNullOrBlank()) {
                                     showQrDialog(c.patientName, link)
                                 } else {
