@@ -6,20 +6,34 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+class SessionExpiredException : Exception("انتهت جلسة تسجيل الدخول في النفيس")
 
 data class CaseDetails(
     val shareLink: String? = null,
-    val visitNote: String? = null
+    val visitNote: String? = null,
+    val age: String? = null,
+    val referringDoctor: String? = null,
+    val requestTime: String? = null,
+    val consumables: List<String> = emptyList()
 )
 
 class NafisRepository(private val cookieProvider: () -> String) {
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
+
     private val detailsCache = ConcurrentHashMap<String, CaseDetails>()
 
     fun clearCache() {
@@ -30,6 +44,25 @@ class NafisRepository(private val cookieProvider: () -> String) {
         return SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH).format(Date())
     }
 
+    private fun isLoginRedirectOrStatus(code: Int, finalUrl: String): Boolean {
+        if (code == 401 || code == 403) return true
+        return finalUrl.contains("/login", ignoreCase = true) ||
+                finalUrl.contains("accounts/login", ignoreCase = true)
+    }
+
+    private fun isLoginHtml(html: String): Boolean {
+        val lower = html.lowercase(Locale.ENGLISH)
+        val hasPasswordInput = lower.contains("type=\"password\"") ||
+                lower.contains("type='password'") ||
+                lower.contains("name=\"password\"") ||
+                lower.contains("name='password'")
+        val hasAppContent = lower.contains("search-collection") ||
+                lower.contains("ملاحظة الزيارة") ||
+                lower.contains("add_patient_radiation") ||
+                lower.contains("pacs url")
+        return hasPasswordInput && !hasAppContent
+    }
+
     suspend fun fetchCases(
         status: Int = 2,
         category: Int = 0,
@@ -37,7 +70,7 @@ class NafisRepository(private val cookieProvider: () -> String) {
         nameQuery: String = ""
     ): List<RadiationCase> = withContext(Dispatchers.IO) {
         val cookie = cookieProvider()
-        if (cookie.isBlank()) return@withContext emptyList()
+        if (cookie.isBlank()) throw SessionExpiredException()
 
         val encodedName = URLEncoder.encode(nameQuery, "UTF-8")
         val allCases = mutableListOf<RadiationCase>()
@@ -58,8 +91,15 @@ class NafisRepository(private val cookieProvider: () -> String) {
                 .build()
 
             client.newCall(request).execute().use { response ->
+                val finalUrl = response.request.url.toString()
+                if (isLoginRedirectOrStatus(response.code, finalUrl)) {
+                    throw SessionExpiredException()
+                }
                 if (!response.isSuccessful) return@withContext allCases
                 val html = response.body?.string().orEmpty()
+                if (isLoginHtml(html)) {
+                    throw SessionExpiredException()
+                }
                 val result = NafisParser.parse(html)
                 allCases.addAll(result.cases)
                 totalPages = result.totalPages
@@ -79,13 +119,74 @@ class NafisRepository(private val cookieProvider: () -> String) {
             .trim()
     }
 
+    private fun formatAge(numRaw: String, unitRaw: String): String {
+        val cleanNum = numRaw.replace(",", ".").let {
+            if (it.endsWith(".0")) it.dropLast(2) else it
+        }
+        val unit = when (unitRaw.lowercase(Locale.ENGLISH)) {
+            "year", "years", "سنة", "سنه", "عام" -> "سنة"
+            "month", "months", "شهر", "أشهر", "اشهر" -> "شهر"
+            "day", "days", "يوم", "أيام", "ايام" -> "يوم"
+            else -> unitRaw
+        }
+        return "$cleanNum $unit"
+    }
+
+    private fun cleanDoctorValue(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        var v = raw.trim().trimStart(':', '：', '-').trim()
+        val stopMarkers = listOf("طلب في", "طلب فى", "ملاحظة الزيارة", "PACS Link", "Save Info")
+        for (m in stopMarkers) {
+            val idx = v.indexOf(m)
+            if (idx > 0) v = v.substring(0, idx).trim()
+        }
+        return v.takeIf { it.isNotBlank() && it != "-" }
+    }
+
+    private fun extractLabelValue(doc: Document, labels: List<String>): String? {
+        for (el in doc.select("*")) {
+            val own = el.ownText().trim()
+            val matchedLabel = labels.firstOrNull { own.contains(it) } ?: continue
+
+            val afterInSelf = el.text().substringAfter(matchedLabel, "").trim().trimStart(':', '：').trim()
+            if (afterInSelf.isNotBlank() && afterInSelf != "-") {
+                return afterInSelf.lineSequence().firstOrNull()?.trim()
+            }
+
+            val nextText = el.nextElementSibling()?.text()?.trim()
+            if (!nextText.isNullOrBlank() && nextText != "-") {
+                return nextText
+            }
+
+            val parentAfter = el.parent()?.text()?.substringAfter(matchedLabel, "")?.trim()?.trimStart(':', '：')?.trim()
+            if (!parentAfter.isNullOrBlank() && parentAfter != "-") {
+                return parentAfter.lineSequence().firstOrNull()?.trim()
+            }
+        }
+        return null
+    }
+
+    private fun readCellText(cell: Element): String {
+        val selectedOpt = cell.selectFirst("select option[selected]")?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: cell.select("select option").firstOrNull { it.text().isNotBlank() }?.text()?.trim()
+        if (selectedOpt != null) return selectedOpt
+
+        val input = cell.selectFirst("input:not([type=hidden])")
+        if (input != null) {
+            val v = input.attr("value").trim()
+            if (v.isNotBlank()) return v
+        }
+
+        return cell.text().trim()
+    }
+
     private fun extractDetailsFromHtml(html: String): CaseDetails {
         val doc = Jsoup.parse(html)
+        val fullText = doc.text()
 
         // 1. استخراج لينك الشير (PACS Link)
-        var shareLink: String? = null
         val pacsRegex = Regex("""https?://[^\s"'<>]*omegascaneg\.com[^\s"'<>]*""", RegexOption.IGNORE_CASE)
-        shareLink = pacsRegex.find(html)?.value?.let { cleanUrl(it) }
+        var shareLink: String? = pacsRegex.find(html)?.value?.let { cleanUrl(it) }
 
         if (shareLink == null) {
             for (el in doc.select("input[value], textarea, a[href]")) {
@@ -104,7 +205,7 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
         }
 
-        // 2. استخراج ملاحظة الزيارة (الشكوى) من حقل Notes
+        // 2. استخراج ملاحظة الزيارة (الشكوى)
         var visitNote: String? = null
         val inputs = doc.select("input:not([type=hidden]), textarea")
         for (el in inputs) {
@@ -126,7 +227,6 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
         }
 
-        // محاولة احتياطية: البحث عن الحقل المجاور لكلمة "ملاحظة الزيارة"
         if (visitNote == null) {
             val labelEl = doc.select("*").firstOrNull { it.ownText().contains("ملاحظة الزيارة") }
             val nearbyInput = labelEl?.parent()?.selectFirst("input:not([type=hidden]), textarea")
@@ -139,7 +239,62 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
         }
 
-        return CaseDetails(shareLink = shareLink, visitNote = visitNote)
+        // 3. استخراج السن (مثل: year / 60,0)
+        val ageRegex1 = Regex("""(\d+(?:[.,]\d+)?)\s*/\s*(year|years|month|months|day|days|سنة|سنه|أشهر|اشهر|شهر|أيام|ايام|يوم)""", RegexOption.IGNORE_CASE)
+        val ageRegex2 = Regex("""(year|years|month|months|day|days|سنة|سنه|أشهر|اشهر|شهر|أيام|ايام|يوم)\s*/\s*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)
+        val age = ageRegex1.find(fullText)?.let { formatAge(it.groupValues[1], it.groupValues[2]) }
+            ?: ageRegex2.find(fullText)?.let { formatAge(it.groupValues[2], it.groupValues[1]) }
+            ?: Regex("""(\d+)\s*(سنة|سنه|عام|شهر|يوم|years?|months?|days?)""", RegexOption.IGNORE_CASE)
+                .find(fullText)?.let { formatAge(it.groupValues[1], it.groupValues[2]) }
+
+        // 4. استخراج الطبيب المحول
+        val referringDoctor = cleanDoctorValue(extractLabelValue(doc, listOf("الطبيب المحول")))
+
+        // 5. استخراج وقت تسجيل الطلب
+        val timeRaw = extractLabelValue(doc, listOf("طلب في", "طلب فى"))
+        val tsRegex = Regex("""\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?:\s*[مصAMPMampm\.]{1,4})?|\d{2}-\d{2}-\d{4}\s+\d{1,2}:\d{2}(?:\s*[مصAMPMampm\.]{1,4})?""")
+        val requestTime = timeRaw?.let { tsRegex.find(it)?.value?.trim() }
+            ?: tsRegex.find(fullText.substringAfter("طلب", ""))?.value?.trim()
+
+        // 6. استخراج المستهلكات من جدول المخزن
+        val consumables = mutableListOf<String>()
+        for (table in doc.select("table")) {
+            val headerCells = table.select("thead th, tr:first-child th")
+            if (headerCells.isEmpty()) continue
+            val headers = headerCells.map { it.text().trim() }
+            val nameIdx = headers.indexOfFirst { it.contains("الصنف") }
+            val qtyIdx = headers.indexOfFirst { it.contains("الكمية") }
+            val unitIdx = headers.indexOfFirst { it.contains("وحدة") || it.contains("الوحدة") }
+            if (nameIdx == -1) continue
+
+            val rows = table.select("tbody tr").ifEmpty { table.select("tr").drop(1) }
+            for (row in rows) {
+                val cols = row.select("td")
+                if (cols.size <= nameIdx) continue
+                val itemName = readCellText(cols[nameIdx])
+                if (itemName.isBlank()) continue
+                val qty = if (qtyIdx in cols.indices) readCellText(cols[qtyIdx]) else ""
+                val unit = if (unitIdx in cols.indices) readCellText(cols[unitIdx]) else ""
+                val line = buildString {
+                    append(itemName)
+                    if (qty.isNotBlank() || unit.isNotBlank()) {
+                        append(" — ")
+                        append(listOf(qty, unit).filter { it.isNotBlank() }.joinToString(" "))
+                    }
+                }
+                consumables.add(line)
+            }
+            if (consumables.isNotEmpty()) break
+        }
+
+        return CaseDetails(
+            shareLink = shareLink,
+            visitNote = visitNote,
+            age = age,
+            referringDoctor = referringDoctor,
+            requestTime = requestTime,
+            consumables = consumables
+        )
     }
 
     suspend fun fetchCaseDetails(orderId: String, editUrl: String, forceRefresh: Boolean = false): CaseDetails =
@@ -149,12 +304,11 @@ class NafisRepository(private val cookieProvider: () -> String) {
             }
 
             val cookie = cookieProvider()
-            if (cookie.isBlank()) return@withContext CaseDetails()
+            if (cookie.isBlank()) throw SessionExpiredException()
 
             val fullUrl = if (editUrl.startsWith("http")) editUrl else "https://omega.alnafis.com$editUrl"
             val csrf = extractCsrfToken(cookie)
 
-            // المحاولة الأولى: GET
             val getReq = Request.Builder()
                 .url(fullUrl)
                 .header("Cookie", cookie)
@@ -163,16 +317,26 @@ class NafisRepository(private val cookieProvider: () -> String) {
                 .build()
 
             client.newCall(getReq).execute().use { res ->
+                if (isLoginRedirectOrStatus(res.code, res.request.url.toString())) {
+                    throw SessionExpiredException()
+                }
                 if (res.isSuccessful) {
-                    val details = extractDetailsFromHtml(res.body?.string().orEmpty())
-                    if (details.shareLink != null || details.visitNote != null) {
+                    val html = res.body?.string().orEmpty()
+                    if (isLoginHtml(html)) throw SessionExpiredException()
+                    val details = extractDetailsFromHtml(html)
+                    val hasAnyData = details.shareLink != null ||
+                            details.visitNote != null ||
+                            details.age != null ||
+                            details.referringDoctor != null ||
+                            details.requestTime != null ||
+                            details.consumables.isNotEmpty()
+                    if (hasAnyData) {
                         detailsCache[orderId] = details
                         return@withContext details
                     }
                 }
             }
 
-            // المحاولة الثانية: POST
             val postReq = Request.Builder()
                 .url(fullUrl)
                 .post(FormBody.Builder().build())
@@ -183,8 +347,13 @@ class NafisRepository(private val cookieProvider: () -> String) {
                 .build()
 
             client.newCall(postReq).execute().use { res ->
+                if (isLoginRedirectOrStatus(res.code, res.request.url.toString())) {
+                    throw SessionExpiredException()
+                }
                 if (res.isSuccessful) {
-                    val details = extractDetailsFromHtml(res.body?.string().orEmpty())
+                    val html = res.body?.string().orEmpty()
+                    if (isLoginHtml(html)) throw SessionExpiredException()
+                    val details = extractDetailsFromHtml(html)
                     detailsCache[orderId] = details
                     return@withContext details
                 }
