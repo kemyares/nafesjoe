@@ -2,6 +2,7 @@ package com.kemyares.nafis
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ class ShiftMonitorService : Service() {
 
     private val serviceJob = Job()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
+    private var pollingJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundNotification()
@@ -40,10 +42,24 @@ class ShiftMonitorService : Service() {
             manager.createNotificationChannel(channel)
         }
 
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPi = PendingIntent.getActivity(this, 9991, openAppIntent, piFlags)
+
+        val stopIntent = Intent(this, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_STOP_SHIFT
+        }
+        val stopPi = PendingIntent.getBroadcast(this, 9992, stopIntent, piFlags)
+
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Nafis Monitor — وضع الشيفت شغال")
             .setContentText("يتم فحص الحالات الجديدة كل دقيقة")
+            .setContentIntent(openAppPi)
+            .addAction(0, "إيقاف", stopPi)
             .setOngoing(true)
             .build()
 
@@ -55,15 +71,23 @@ class ShiftMonitorService : Service() {
     }
 
     private fun startPolling() {
-        serviceScope.launch {
+        pollingJob?.cancel()
+        pollingJob = serviceScope.launch {
             val prefs = getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
             while (isActive) {
                 try {
                     val cookie = prefs.getString("session_cookie", "").orEmpty()
                     val notifyModality = prefs.getString("notify_modality", "ALL") ?: "ALL"
+                    val notifEnabled = prefs.getBoolean("notifications_enabled", true)
+
                     if (cookie.isNotBlank()) {
                         val repo = NafisRepository { cookie }
                         val cases = repo.fetchCases(status = 2, dateStr = repo.todayDateStr())
+
+                        if (prefs.getBoolean("session_expired", false)) {
+                            prefs.edit().putBoolean("session_expired", false).apply()
+                        }
+
                         val seenIds = prefs.getStringSet("seen_order_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
                         val isFirstRun = !prefs.getBoolean("initialized", false)
 
@@ -71,7 +95,7 @@ class ShiftMonitorService : Service() {
                             if (!seenIds.contains(c.orderId)) {
                                 seenIds.add(c.orderId)
                                 val matchesFilter = (notifyModality == "ALL" || c.modality == notifyModality)
-                                if (!isFirstRun && matchesFilter) {
+                                if (!isFirstRun && notifEnabled && matchesFilter) {
                                     NotificationHelper.showNewCaseNotification(applicationContext, c)
                                 }
                             }
@@ -82,6 +106,14 @@ class ShiftMonitorService : Service() {
                             .putBoolean("initialized", true)
                             .apply()
                     }
+                } catch (_: SessionExpiredException) {
+                    prefs.edit()
+                        .putBoolean("session_expired", true)
+                        .putBoolean("live_shift_enabled", false)
+                        .apply()
+                    NotificationHelper.showSessionExpiredNotification(applicationContext)
+                    stopSelf()
+                    return@launch
                 } catch (_: Exception) {
                 }
                 delay(60_000L)
