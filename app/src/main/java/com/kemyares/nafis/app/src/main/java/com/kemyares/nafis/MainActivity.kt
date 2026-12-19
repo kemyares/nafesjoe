@@ -1380,7 +1380,21 @@ class MainActivity : AppCompatActivity() {
         container.addView(makeSheetOptionRow(
             "فحص تحديثات التطبيق", "الإصدار الحالي: v$curVer • يفحص GitHub Releases", iconKind = "refresh",
             iconColor = Palette.GREEN_TEXT, trailingText = "تحديث"
-        ) { dialog.dismiss(); UpdateChecker.checkForUpdates(this, uiScope, manual = true) })
+        ) {
+            dialog.dismiss()
+            uiScope.launch {
+                val release = UpdateChecker.fetchLatestRelease()
+                if (release == null) {
+                    Toast.makeText(this@MainActivity, "تعذّر الوصول إلى GitHub Releases أو لا توجد إصدارات بعد", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                if (UpdateChecker.isNewerVersion(curVer, release.versionTag)) {
+                    UpdateChecker.showUpdateDialog(this@MainActivity, release)
+                } else {
+                    Toast.makeText(this@MainActivity, "أنت على أحدث إصدار (v$curVer)", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
 
         container.addView(makeSheetOptionRow(
             "رسوم بيانية — الأجهزة وأيام الذروة", "نسبة كل جهاز وأكتر أيام الأسبوع زحمة", iconKind = "report",
