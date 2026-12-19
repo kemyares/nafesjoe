@@ -1376,6 +1376,12 @@ class MainActivity : AppCompatActivity() {
             iconColor = Palette.BLUE_TEXT, trailingText = "فحص"
         ) { dialog.dismiss(); ProTools.showServerStatusSheet(this, uiScope) })
 
+        val curVer = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0" } catch (_: Exception) { "1.0" }
+        container.addView(makeSheetOptionRow(
+            "فحص تحديثات التطبيق", "الإصدار الحالي: v$curVer • يفحص GitHub Releases", iconKind = "refresh",
+            iconColor = Palette.GREEN_TEXT, trailingText = "تحديث"
+        ) { dialog.dismiss(); UpdateChecker.checkForUpdates(this, uiScope, manual = true) })
+
         container.addView(makeSheetOptionRow(
             "رسوم بيانية — الأجهزة وأيام الذروة", "نسبة كل جهاز وأكتر أيام الأسبوع زحمة", iconKind = "report",
             iconColor = Palette.PURPLE_TEXT, trailingText = "عرض"
