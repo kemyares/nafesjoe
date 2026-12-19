@@ -1,118 +1,196 @@
 package com.kemyares.nafis
 
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.widget.Toast
-import kotlinx.coroutines.CoroutineScope
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class ReleaseInfo(
+    val versionTag: String,
+    val releaseNotes: String,
+    val downloadUrl: String
+)
 
 object UpdateChecker {
 
-    // عدّل السطرين دول باسم حسابك واسم المستودع على GitHub
-    private const val GITHUB_OWNER = "YOUR_GITHUB_USERNAME"
-    private const val GITHUB_REPO = "YOUR_REPO_NAME"
+    private const val REPO_OWNER = "kemyares"
+    private const val REPO_NAME = "nafesjoe"
+    private const val API_URL =
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
-
-    data class ReleaseInfo(
-        val tagName: String,
-        val notes: String,
-        val apkUrl: String?,
-        val htmlUrl: String
-    )
-
-    fun checkForUpdates(ctx: Context, scope: CoroutineScope, manual: Boolean = true) {
-        if (manual) Toast.makeText(ctx, "جاري فحص التحديثات...", Toast.LENGTH_SHORT).show()
-
-        scope.launch {
-            val release = fetchLatestRelease()
-            if (release == null) {
-                if (manual) Toast.makeText(ctx, "تعذّر الوصول إلى GitHub Releases أو لا توجد إصدارات بعد", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-
-            val currentVersion = try {
-                ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.0"
-            } catch (_: Exception) { "1.0" }
-
-            val latestClean = release.tagName.trim().removePrefix("v").removePrefix("V")
-            val currentClean = currentVersion.trim().removePrefix("v").removePrefix("V")
-
-            if (isNewerVersion(latestClean, currentClean)) {
-                val downloadUrl = release.apkUrl ?: release.htmlUrl
-                AlertDialog.Builder(ctx)
-                    .setTitle("تحديث جديد متاح (${release.tagName})")
-                    .setMessage(
-                        "الإصدار الحالي: $currentVersion\n" +
-                        "الإصدار الجديد: ${release.tagName}\n\n" +
-                        release.notes.ifBlank { "تحسينات وإصلاحات جديدة في التطبيق." }
-                    )
-                    .setPositiveButton("تحميل التحديث") { _, _ ->
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
-                    }
-                    .setNegativeButton("لاحقًا", null)
-                    .show()
-            } else if (manual) {
-                Toast.makeText(ctx, "✅ أنت تستخدم أحدث إصدار ($currentVersion)", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
+    /**
+     * يفحص آخر إصدار على GitHub Releases.
+     * تم استبدال أي إرجاع null صريح بقيمة آمنة (String) لمنع تحذير Nothing? vs String.
+     */
+    suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
         try {
-            val url = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github+json")
-                .build()
+            val url = URL(API_URL)
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+            }
 
-            client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@withContext null
-                val body = res.body?.string().orEmpty()
-                val obj = JSONObject(body)
-                val tag = obj.optString("tag_name", "")
-                val notes = obj.optString("body", "")
-                val htmlUrl = obj.optString("html_url", "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases")
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                return@withContext null
+            }
 
-                var apkUrl: String? = null
-                val assets = obj.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
-                        val name = a.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = a.optString("browser_download_url", null)
-                            break
-                        }
+            val responseText = connection.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(responseText)
+
+            val tagName: String = json.optString("tag_name", "").trim()
+            val bodyNotes: String = json.optString("body", "تحسينات عامة وإصلاحات في الأداء.")
+                .trim()
+                .ifEmpty { "تحسينات عامة وإصلاحات في الأداء." }
+
+            val assets = json.optJSONArray("assets")
+            var apkUrl = ""
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name: String = asset.optString("name", "")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url", "")
+                        break
                     }
                 }
-                if (tag.isBlank()) null else ReleaseInfo(tag, notes, apkUrl, htmlUrl)
             }
-        } catch (_: Exception) {
+
+            if (tagName.isEmpty() || apkUrl.isEmpty()) {
+                return@withContext null
+            }
+
+            ReleaseInfo(
+                versionTag = tagName,
+                releaseNotes = bodyNotes,
+                downloadUrl = apkUrl
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
             null
+        } finally {
+            connection?.disconnect()
         }
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
-        val lParts = latest.split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
-        val cParts = current.split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
-        val maxLen = maxOf(lParts.size, cParts.size)
+    /**
+     * يقارن رقم الإصدار الحالي بآخر Release على GitHub.
+     */
+    fun isNewerVersion(currentVersion: String, latestTag: String): Boolean {
+        val currentClean = currentVersion.removePrefix("v").trim()
+        val latestClean = latestTag.removePrefix("v").trim()
+        if (currentClean == latestClean) return false
+
+        val currentParts = currentClean.split(".").map { it.toIntOrNull() ?: 0 }
+        val latestParts = latestClean.split(".").map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(currentParts.size, latestParts.size)
+
         for (i in 0 until maxLen) {
-            val l = lParts.getOrElse(i) { 0 }
-            val c = cParts.getOrElse(i) { 0 }
-            if (l != c) return l > c
+            val c = currentParts.getOrElse(i) { 0 }
+            val l = latestParts.getOrElse(i) { 0 }
+            if (l > c) return true
+            if (l < c) return false
         }
         return false
+    }
+
+    /**
+     * يعرض نافذة التحديث الذكية بملاحظات الإصدار وزرار تحميل وتثبيت مباشر.
+     */
+    fun showUpdateDialog(context: Context, release: ReleaseInfo) {
+        AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("تحديث جديد متاح (${release.versionTag})")
+            .setMessage("ما الجديد في هذا الإصدار:\n\n${release.releaseNotes}")
+            .setPositiveButton("تحميل وتثبيت") { _, _ ->
+                downloadAndInstallApk(context, release.downloadUrl, release.versionTag)
+            }
+            .setNegativeButton("لاحقاً", null)
+            .show()
+    }
+
+    /**
+     * يحمّل ملف الـ APK عبر DownloadManager ويفتح شاشة التثبيت تلقائياً فور الانتهاء.
+     */
+    fun downloadAndInstallApk(context: Context, apkUrl: String, versionTag: String) {
+        val fileName = "NafisMonitor-${versionTag}.apk"
+        val destinationDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val destinationFile = File(destinationDir, fileName)
+        if (destinationFile.exists()) {
+            destinationFile.delete()
+        }
+
+        val request = DownloadManager.Request(Uri.parse(apkUrl))
+            .setTitle("تحديث Nafis Monitor $versionTag")
+            .setDescription("جارِ تحميل التحديث...")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalFilesDir(
+                context,
+                Environment.DIRECTORY_DOWNLOADS,
+                fileName
+            )
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(true)
+
+        val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val downloadId = downloadManager.enqueue(request)
+
+        Toast.makeText(context, "بدأ تحميل التحديث $versionTag...", Toast.LENGTH_SHORT).show()
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+                if (id == downloadId && ctx != null) {
+                    try {
+                        ctx.unregisterReceiver(this)
+                    } catch (_: Exception) {
+                    }
+                    installApk(ctx, destinationFile)
+                }
+            }
+        }
+
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            context.registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun installApk(context: Context, apkFile: File) {
+        if (!apkFile.exists()) {
+            Toast.makeText(context, "لم يتم العثور على ملف التحديث", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val apkUri: Uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        context.startActivity(installIntent)
     }
 }
