@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- القوس الخارجي الأبيض (الجزء العلوي) -->
+    <path
+        android:fillColor="#F0F6FC"
+        android:pathData="M54,24 C37.43,24 24,37.43 24,54 L30,54 C30,40.75 40.75,30 54,30 C60.6,30 66.5,32.7 70.8,37 L74.2,33.6 C68.9,27.7 61.8,24 54,24 Z" />
+
+    <!-- القوس الخارجي الأبيض (الجزء السفلي) -->
+    <path
+        android:fillColor="#F0F6FC"
+        android:pathData="M24,54 C24,70.57 37.43,84 54,84 C61.8,84 68.9,80.3 74.2,74.4 L70.8,71 C66.5,75.3 60.6,78 54,78 C40.75,78 30,67.25 30,54 L24,54 Z" />
+
+    <!-- القوس الداخلي الأزرق (يمين علوي) -->
+    <path
+        android:fillColor="#1F6FEB"
+        android:pathData="M54,32 C66.15,32 76,41.85 76,54 L70,54 C70,45.16 62.84,38 54,38 C49.5,38 45.4,39.8 42.5,42.8 L39,39.3 C42.9,34.8 48.2,32 54,32 Z" />
+
+    <!-- القوس الداخلي الأزرق (يمين سفلي) -->
+    <path
+        android:fillColor="#1F6FEB"
+        android:pathData="M76,54 C76,66.15 66.15,76 54,76 C48.2,76 42.9,73.2 39,68.7 L42.5,65.2 C45.4,68.2 49.5,70 54,70 C62.84,70 70,62.84 70,54 L76,54 Z" />
+
+    <!-- خط المسح السماوي الأفقي -->
+    <path
+        android:strokeColor="#79C0FF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M21,54 L87,54" />
+
+    <!-- النقطة الخضراء الصغيرة (Live Status) -->
+    <path
+        android:fillColor="#56D364"
+        android:pathData="M72.5,35.5 m-4,0 a4,4 0 1,1 8,0 a4,4 0 1,1 -8,0" />
+</vector>
