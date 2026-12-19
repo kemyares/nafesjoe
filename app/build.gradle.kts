@@ -12,7 +12,6 @@ android {
         minSdk = 24
         targetSdk = 34
 
-        // يقرأ رقم الإصدار تلقائيًا من GitHub Actions (-PversionCode)
         val buildCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 1
         versionCode = buildCode
         versionName = "1.$buildCode"
@@ -46,10 +45,17 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
 
-    // لتشغيل الفحص التلقائي في الخلفية (ExamCheckWorker)
+    // الشبكة (حل خطأ Request و FormBody في NafisRepository.kt)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // السحب للتحديث + الـ QR Code في MainActivity.kt
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("com.google.zxing:core:3.5.3")
+
+    // الخلفية (WorkManager)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
-    // لتشغيل الكوروتينز في فحص التحديثات والاتصال بالشبكة
+    // الكوروتينز
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
 }
