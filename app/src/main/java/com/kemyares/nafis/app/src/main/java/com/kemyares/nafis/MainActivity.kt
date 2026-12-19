@@ -207,6 +207,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isDexaCase(c: RadiationCase): Boolean =
+        c.examName.contains("DEXA", ignoreCase = true) || c.examName.contains("هشاشة")
+
+    private fun isOtherCase(c: RadiationCase): Boolean =
+        c.modality != "CT" && c.modality != "MRI" && c.modality != "CR" && !isDexaCase(c)
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -701,13 +707,19 @@ class MainActivity : AppCompatActivity() {
         val ct = pending.count { it.modality == "CT" }
         val mri = pending.count { it.modality == "MRI" }
         val cr = pending.count { it.modality == "CR" }
-        val other = pending.size - ct - mri - cr
+        val dexa = pending.count { isDexaCase(it) }
+        val other = pending.count { isOtherCase(it) }
+
+        val lrm = "\u200E"
         val parts = mutableListOf<String>()
-        if (ct > 0) parts.add("$ct CT")
-        if (mri > 0) parts.add("$mri MRI")
-        if (cr > 0) parts.add("$cr CR")
-        if (other > 0) parts.add("$other أخرى")
-        queueBanner.text = "المتبقي: ${parts.joinToString(" • ")}"
+        if (ct > 0) parts.add("${lrm}CT: $ct${lrm}")
+        if (mri > 0) parts.add("${lrm}MRI: $mri${lrm}")
+        if (cr > 0) parts.add("${lrm}CR: $cr${lrm}")
+        if (dexa > 0) parts.add("${lrm}DEXA: $dexa${lrm}")
+        if (other > 0) parts.add("أخرى: $other")
+
+        queueBanner.textDirection = View.TEXT_DIRECTION_RTL
+        queueBanner.text = "المتبقي: ${parts.joinToString("  •  ")}"
         queueBanner.visibility = View.VISIBLE
     }
 
@@ -759,6 +771,8 @@ class MainActivity : AppCompatActivity() {
         val ctCount = allCases.count { it.modality == "CT" }
         val mriCount = allCases.count { it.modality == "MRI" }
         val crCount = allCases.count { it.modality == "CR" }
+        val dexaCount = allCases.count { isDexaCase(it) }
+        val otherCount = allCases.count { isOtherCase(it) }
         val contrastCount = allCases.count { it.isContrast }
         val emergencyCount = allCases.count { it.isEmergency }
         val pinnedCount = allCases.map { it.patientId }.distinct().count { pinnedMap.containsKey(it) }
@@ -810,6 +824,16 @@ class MainActivity : AppCompatActivity() {
         }
         addChip("CR", crCount, currentModality == "CR", Palette.GREEN_TEXT, Palette.GREEN_SOFT_BG, "#2EA043") {
             currentModality = if (currentModality == "CR") "ALL" else "CR"; updateSelectorLabels(); renderCases()
+        }
+        if (dexaCount > 0 || currentModality == "DEXA") {
+            addChip("DEXA", dexaCount, currentModality == "DEXA", Palette.TEAL_TEXT, Palette.TEAL_SOFT_BG, Palette.TEAL_SOFT_BORDER) {
+                currentModality = if (currentModality == "DEXA") "ALL" else "DEXA"; updateSelectorLabels(); renderCases()
+            }
+        }
+        if (otherCount > 0 || currentModality == "OTHER") {
+            addChip("أخرى", otherCount, currentModality == "OTHER", Palette.TEXT_SECONDARY, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT) {
+                currentModality = if (currentModality == "OTHER") "ALL" else "OTHER"; updateSelectorLabels(); renderCases()
+            }
         }
         addChip("صبغة", contrastCount, currentSpecialFilter == "CONTRAST", Palette.AMBER_TEXT, Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER) {
             currentSpecialFilter = if (currentSpecialFilter == "CONTRAST") "NONE" else "CONTRAST"; renderCases()
@@ -1293,7 +1317,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSelectorLabels() {
         statusSelectorLabel.text = when (currentStatus) { 2 -> "غير مؤكدة"; 1 -> "مؤكدة"; else -> "الكل" }
-        modalitySelectorLabel.text = when (currentModality) { "CT" -> "CT"; "MRI" -> "MRI"; "CR" -> "CR"; else -> "كل الأجهزة" }
+        modalitySelectorLabel.text = when (currentModality) {
+            "CT" -> "CT"
+            "MRI" -> "MRI"
+            "CR" -> "CR"
+            "DEXA" -> "DEXA (هشاشة)"
+            "OTHER" -> "أخرى"
+            else -> "كل الأجهزة"
+        }
     }
 
     private fun openDatePicker() {
@@ -1319,11 +1350,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun showModalityPickerSheet() {
         val (dialog, container) = createBottomSheet("تصفية حسب الجهاز")
+        val dexaCount = allCases.count { isDexaCase(it) }
+        val otherCount = allCases.count { isOtherCase(it) }
         listOf(
             Triple("ALL", "كل الأجهزة", allCases.size),
             Triple("CT", "CT — الأشعة المقطعية", allCases.count { it.modality == "CT" }),
             Triple("MRI", "MRI — الرنين المغناطيسي", allCases.count { it.modality == "MRI" }),
-            Triple("CR", "CR — الأشعة العادية", allCases.count { it.modality == "CR" })
+            Triple("CR", "CR — الأشعة العادية", allCases.count { it.modality == "CR" }),
+            Triple("DEXA", "DEXA — هشاشة العظام", dexaCount),
+            Triple("OTHER", "أخرى — فحوصات متنوعة", otherCount)
         ).forEach { (key, title, count) ->
             container.addView(makeSheetOptionRow(
                 title = title, selected = currentModality == key, trailingText = "$count فحص",
@@ -1514,7 +1549,7 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(makeSheetOptionRow(
             "شريط المتبقي حسب الجهاز (Queue)",
-            "شريط رفيع فوق القائمة: المتبقي 3 CT • 2 MRI • 1 CR",
+            "شريط رفيع فوق القائمة: المتبقي CT: 3 • MRI: 2 • CR: 1",
             selected = showQueue,
             trailingText = if (showQueue) "مفعّل" else "مغلق",
             trailingBg = if (showQueue) Palette.GREEN_SOFT_BG else Palette.SURFACE_ELEV,
@@ -1727,7 +1762,7 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
                 }
                 col.addView(TextView(this).apply { text = "${c.patientName} (${c.patientId})"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD })
-                col.addView(TextView(this).apply { text = "[${c.modality}] ${c.examName}"; setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 11.5f })
+                col.addView(TextView(this).apply { text = "[${if (isDexaCase(c)) "DEXA" else c.modality}] ${c.examName}"; setTextColor(Color.parseColor(Palette.TEXT_SECONDARY)); textSize = 11.5f })
 
                 val tagsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) } }
                 if (item.missingLink) {
@@ -2120,7 +2155,10 @@ class MainActivity : AppCompatActivity() {
             val crAll = allCases.filter { it.modality == "CR" }
             val crScans = crAll.filter { !it.isContrastAmpoule }
 
-            val otherAll = allCases.filter { it.modality == "OTHER" }
+            val dexaAll = allCases.filter { isDexaCase(it) }
+            val dexaScans = dexaAll.filter { !it.isContrastAmpoule }
+
+            val otherAll = allCases.filter { isOtherCase(it) }
             val otherScans = otherAll.filter { !it.isContrastAmpoule }
 
             val rlm = "\u200F"
@@ -2156,9 +2194,12 @@ class MainActivity : AppCompatActivity() {
                     appendLine("${rlm}🦴 ${b("إجمالي العادية (CR): ${crAll.size}")}$ampPart")
                     appendExamBreakdown(crScans)
                 }
+                if (!hideZeros || dexaAll.isNotEmpty()) {
+                    appendLine("${rlm}🦴 ${b("هشاشة العظام (DEXA): ${dexaAll.size}")}")
+                    appendExamBreakdown(dexaScans)
+                }
                 if (otherAll.isNotEmpty()) {
-                    val ampPart = if (otherAmpoules > 0) " [فحوصات: ${otherScans.size} + أمبولات: $otherAmpoules]" else ""
-                    appendLine("${rlm}• ${b("فحوصات أخرى: ${otherAll.size}")}$ampPart")
+                    appendLine("${rlm}• ${b("فحوصات أخرى: ${otherAll.size}")}")
                     appendExamBreakdown(otherScans)
                 }
                 if (showAmpoules && (!hideZeros || ampoules.isNotEmpty())) {
@@ -2334,10 +2375,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun makeBadgeStrip(c: RadiationCase, firstSeenMs: Long?): LinearLayout {
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val (modBg, modText) = when (c.modality) {
-            "CT" -> Palette.BLUE_SOFT_BG to Palette.BLUE_TEXT
-            "MRI" -> Palette.PURPLE_SOFT_BG to Palette.PURPLE_TEXT
-            "CR" -> Palette.GREEN_SOFT_BG to Palette.GREEN_TEXT
+        val isDexa = isDexaCase(c)
+        val badgeLabel = if (isDexa) "DEXA" else c.modality
+        val (modBg, modText) = when {
+            isDexa -> Palette.TEAL_SOFT_BG to Palette.TEAL_TEXT
+            c.modality == "CT" -> Palette.BLUE_SOFT_BG to Palette.BLUE_TEXT
+            c.modality == "MRI" -> Palette.PURPLE_SOFT_BG to Palette.PURPLE_TEXT
+            c.modality == "CR" -> Palette.GREEN_SOFT_BG to Palette.GREEN_TEXT
             else -> Palette.SURFACE_ELEV to Palette.TEXT_SECONDARY
         }
         fun addBadge(txt: String, bgHex: String, txtHex: String, ltr: Boolean = false) {
@@ -2349,7 +2393,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         if (newlyArrivedOrderIds.contains(c.orderId)) addBadge("جديد", Palette.GREEN, "#FFFFFF")
-        addBadge(c.modality, modBg, modText, ltr = true)
+        addBadge(badgeLabel, modBg, modText, ltr = true)
         if (c.isContrast) addBadge("صبغة", Palette.AMBER_SOFT_BG, Palette.AMBER_TEXT)
         if (c.is3D) addBadge("3D", Palette.PURPLE_SOFT_BG, Palette.PURPLE_TEXT, ltr = true)
         if (c.isEmergency) addBadge("طوارئ", Palette.RED_SOFT_BG, Palette.RED_TEXT)
@@ -2373,7 +2417,12 @@ class MainActivity : AppCompatActivity() {
         val firstSeenMap = getFirstSeenMap(selectedDateStr())
 
         val filtered = allCases.filter { c ->
-            val modMatch = (currentModality == "ALL" || c.modality == currentModality)
+            val modMatch = when (currentModality) {
+                "ALL" -> true
+                "DEXA" -> isDexaCase(c)
+                "OTHER" -> isOtherCase(c)
+                else -> c.modality == currentModality
+            }
             val specialMatch = when (currentSpecialFilter) {
                 "CONTRAST" -> c.isContrast; "EMERGENCY" -> c.isEmergency; "PINNED" -> pinnedMap.containsKey(c.patientId); else -> true
             }
