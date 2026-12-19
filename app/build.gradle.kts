@@ -45,8 +45,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
 
-    // الشبكة (حل خطأ Request و FormBody في NafisRepository.kt)
+    // الشبكة وقراءة صفحات النفيس (OkHttp + Jsoup)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jsoup:jsoup:1.18.1")
 
     // السحب للتحديث + الـ QR Code في MainActivity.kt
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
