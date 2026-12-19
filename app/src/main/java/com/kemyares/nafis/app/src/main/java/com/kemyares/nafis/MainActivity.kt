@@ -178,6 +178,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchBox: EditText
     private lateinit var clearSearchBtn: ImageView
     private lateinit var statsRow: LinearLayout
+    private lateinit var queueBanner: TextView
     private lateinit var progressContainer: LinearLayout
     private lateinit var progressLabel: TextView
     private lateinit var progressBar: ProgressBar
@@ -246,6 +247,7 @@ class MainActivity : AppCompatActivity() {
         buildFilterSelectors()
         buildSearchBar()
         buildStatsBar()
+        buildQueueBanner()
         buildProgressBar()
         buildCasesList()
         buildWebOverlay()
@@ -667,6 +669,46 @@ class MainActivity : AppCompatActivity() {
         }
         scroll.addView(statsRow)
         mainPanel.addView(scroll)
+    }
+
+    private fun buildQueueBanner() {
+        queueBanner = TextView(this).apply {
+            setTextColor(Color.parseColor(Palette.TEAL_TEXT))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(Palette.TEAL_SOFT_BG, 8f, Palette.TEAL_SOFT_BORDER, 1)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        mainPanel.addView(queueBanner)
+    }
+
+    private fun updateQueueBanner() {
+        if (!prefs.getBoolean("show_queue_countdown", true) || currentStatus != 2) {
+            queueBanner.visibility = View.GONE
+            return
+        }
+        val pending = allCases.filter { !it.isContrastAmpoule }
+        if (pending.isEmpty()) {
+            queueBanner.visibility = View.GONE
+            return
+        }
+        val ct = pending.count { it.modality == "CT" }
+        val mri = pending.count { it.modality == "MRI" }
+        val cr = pending.count { it.modality == "CR" }
+        val other = pending.size - ct - mri - cr
+        val parts = mutableListOf<String>()
+        if (ct > 0) parts.add("$ct CT")
+        if (mri > 0) parts.add("$mri MRI")
+        if (cr > 0) parts.add("$cr CR")
+        if (other > 0) parts.add("$other أخرى")
+        queueBanner.text = "المتبقي: ${parts.joinToString(" • ")}"
+        queueBanner.visibility = View.VISIBLE
     }
 
     private fun buildProgressBar() {
@@ -1317,6 +1359,14 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
+            "أدوات القائمة والترتيب", "العدّاد الزمني، شريط المتبقي، ترتيب الحالات، وتثبيت الدبابيس", iconKind = "compact",
+            iconColor = Palette.TEAL_TEXT, trailingText = "ضبط", trailingBg = Palette.TEAL_SOFT_BG, trailingColor = Palette.TEAL_TEXT
+        ) {
+            dialog.dismiss()
+            showListPreferencesSheet()
+        })
+
+        container.addView(makeSheetOptionRow(
             "فاحص نواقص اللينكات والشكوى", "مراجعة الحالات المؤكدة لاكتشاف أي لينك PACS أو شكوى ناقصة", iconKind = "info",
             iconColor = Palette.RED_TEXT, trailingText = "فحص", trailingBg = Palette.RED_SOFT_BG, trailingColor = Palette.RED_TEXT
         ) { dialog.dismiss(); showMissingAuditSheet() })
@@ -1418,6 +1468,129 @@ class MainActivity : AppCompatActivity() {
         ) { dialog.dismiss(); showBackupRestoreSheet() })
 
         dialog.show()
+    }
+
+    private fun showListPreferencesSheet() {
+        val (dialog, container) = createBottomSheet("أدوات القائمة والترتيب", "فعّل أو أوقف كل ميزة على مزاجك بدون ما تأثر على شكل التطبيق")
+
+        val showTimer = prefs.getBoolean("show_wait_timer", true)
+        val showQueue = prefs.getBoolean("show_queue_countdown", true)
+        val pinsOnTop = prefs.getBoolean("pins_always_on_top", true)
+        val sortMode = prefs.getString("case_sort_mode", "NAFIS") ?: "NAFIS"
+
+        container.addView(makeSheetOptionRow(
+            "العدّاد الزمني للحالات غير المؤكدة",
+            "يوضح كل حالة نزلت بقالها كام دقيقة (مثال: منذ 12 د)",
+            selected = showTimer,
+            trailingText = if (showTimer) "مفعّل" else "مغلق",
+            trailingBg = if (showTimer) Palette.GREEN_SOFT_BG else Palette.SURFACE_ELEV,
+            trailingColor = if (showTimer) Palette.GREEN_TEXT else Palette.TEXT_MUTED
+        ) {
+            prefs.edit().putBoolean("show_wait_timer", !showTimer).apply()
+            dialog.dismiss()
+            renderCases()
+            showListPreferencesSheet()
+        })
+
+        container.addView(makeSheetOptionRow(
+            "شريط المتبقي حسب الجهاز (Queue)",
+            "شريط رفيع فوق القائمة: المتبقي 3 CT • 2 MRI • 1 CR",
+            selected = showQueue,
+            trailingText = if (showQueue) "مفعّل" else "مغلق",
+            trailingBg = if (showQueue) Palette.GREEN_SOFT_BG else Palette.SURFACE_ELEV,
+            trailingColor = if (showQueue) Palette.GREEN_TEXT else Palette.TEXT_MUTED
+        ) {
+            prefs.edit().putBoolean("show_queue_countdown", !showQueue).apply()
+            dialog.dismiss()
+            updateQueueBanner()
+            showListPreferencesSheet()
+        })
+
+        container.addView(makeSheetOptionRow(
+            "تثبيت الدبابيس فوق دايمًا",
+            "عرض الحالات المثبتة بدبوس في أعلى القائمة",
+            selected = pinsOnTop,
+            iconKind = "pin",
+            iconColor = Palette.AMBER_TEXT,
+            trailingText = if (pinsOnTop) "مفعّل" else "مغلق",
+            trailingBg = if (pinsOnTop) Palette.AMBER_SOFT_BG else Palette.SURFACE_ELEV,
+            trailingColor = if (pinsOnTop) Palette.AMBER_TEXT else Palette.TEXT_MUTED
+        ) {
+            prefs.edit().putBoolean("pins_always_on_top", !pinsOnTop).apply()
+            dialog.dismiss()
+            renderCases()
+            showListPreferencesSheet()
+        })
+
+        container.addView(TextView(this).apply {
+            text = "ترتيب عرض الحالات:"
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(6))
+        })
+
+        listOf(
+            Triple("NAFIS", "ترتيب النفيس الأصلي", "بنفس الترتيب القادم من السيرفر"),
+            Triple("NEWEST", "الأحدث أولاً", "الحالات التي نزلت مؤخرًا في الأعلى"),
+            Triple("OLDEST", "الأقدم أولاً", "الحالات التي تنتظر أطول وقت في الأعلى"),
+            Triple("PRIORITY", "الطوارئ والصبغة فوق دايمًا", "أولوية للطوارئ ثم الصبغة ثم الباقي")
+        ).forEach { (key, title, desc) ->
+            container.addView(makeSheetOptionRow(title, desc, selected = sortMode == key) {
+                prefs.edit().putString("case_sort_mode", key).apply()
+                dialog.dismiss()
+                renderCases()
+                showListPreferencesSheet()
+            })
+        }
+
+        dialog.show()
+    }
+
+    private fun getFirstSeenMap(dateStr: String): MutableMap<String, Long> {
+        val raw = prefs.getString("first_seen_ts_$dateStr", "{}").orEmpty()
+        val map = mutableMapOf<String, Long>()
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optLong(k, 0L)
+            }
+        } catch (_: Exception) {}
+        return map
+    }
+
+    private fun recordFirstSeenTimestamps(dateStr: String, cases: List<RadiationCase>) {
+        if (cases.isEmpty()) return
+        val map = getFirstSeenMap(dateStr)
+        val now = System.currentTimeMillis()
+        var changed = false
+        for (c in cases) {
+            if (!map.containsKey(c.orderId)) {
+                map[c.orderId] = now
+                changed = true
+            }
+        }
+        if (changed) {
+            val obj = JSONObject()
+            for ((k, v) in map) obj.put(k, v)
+            prefs.edit().putString("first_seen_ts_$dateStr", obj.toString()).apply()
+        }
+    }
+
+    private fun formatWaitLabel(firstSeenMs: Long): String {
+        if (firstSeenMs <= 0L) return ""
+        val diffMin = ((System.currentTimeMillis() - firstSeenMs) / 60_000L).coerceAtLeast(0L)
+        return when {
+            diffMin < 1 -> "الآن"
+            diffMin < 60 -> "منذ $diffMin د"
+            else -> {
+                val hrs = diffMin / 60
+                val mins = diffMin % 60
+                if (mins == 0L) "منذ $hrs س" else "منذ $hrs س $mins د"
+            }
+        }
     }
 
     private fun showCustomizeCardButtonsSheet() {
@@ -1734,6 +1907,10 @@ class MainActivity : AppCompatActivity() {
                 put("internal_pacs", prefs.getBoolean("internal_pacs", false))
                 put("amoled_mode", prefs.getBoolean("amoled_mode", false))
                 put("compact_mode", prefs.getBoolean("compact_mode", false))
+                put("show_wait_timer", prefs.getBoolean("show_wait_timer", true))
+                put("show_queue_countdown", prefs.getBoolean("show_queue_countdown", true))
+                put("pins_always_on_top", prefs.getBoolean("pins_always_on_top", true))
+                put("case_sort_mode", prefs.getString("case_sort_mode", "NAFIS"))
                 put("wa_template", prefs.getString("wa_template", "MEDICAL"))
                 put("wa_custom_template", prefs.getString("wa_custom_template", ""))
                 put("wa_bold", prefs.getBoolean("wa_bold", true))
@@ -1767,6 +1944,10 @@ class MainActivity : AppCompatActivity() {
                         .putBoolean("internal_pacs", obj.optBoolean("internal_pacs", false))
                         .putBoolean("amoled_mode", obj.optBoolean("amoled_mode", false))
                         .putBoolean("compact_mode", obj.optBoolean("compact_mode", false))
+                        .putBoolean("show_wait_timer", obj.optBoolean("show_wait_timer", true))
+                        .putBoolean("show_queue_countdown", obj.optBoolean("show_queue_countdown", true))
+                        .putBoolean("pins_always_on_top", obj.optBoolean("pins_always_on_top", true))
+                        .putString("case_sort_mode", obj.optString("case_sort_mode", "NAFIS"))
                         .putString("wa_template", obj.optString("wa_template", "MEDICAL"))
                         .putString("wa_custom_template", obj.optString("wa_custom_template", ""))
                         .putBoolean("wa_bold", obj.optBoolean("wa_bold", true))
@@ -2088,6 +2269,7 @@ class MainActivity : AppCompatActivity() {
                 allCases = repo.fetchCases(status = currentStatus, dateStr = dateStr)
                 clearSessionExpired(); offlineBanner.visibility = View.GONE
                 saveOfflineCache(dateStr, currentStatus, allCases)
+                recordFirstSeenTimestamps(dateStr, allCases)
 
                 val seenKey = "ui_seen_${dateStr}_$currentStatus"
                 val prevSeen = prefs.getStringSet(seenKey, null)
@@ -2130,7 +2312,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeBadgeStrip(c: RadiationCase): LinearLayout {
+    private fun makeBadgeStrip(c: RadiationCase, firstSeenMs: Long?): LinearLayout {
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val (modBg, modText) = when (c.modality) {
             "CT" -> Palette.BLUE_SOFT_BG to Palette.BLUE_TEXT
@@ -2151,15 +2333,24 @@ class MainActivity : AppCompatActivity() {
         if (c.isContrast) addBadge("صبغة", Palette.AMBER_SOFT_BG, Palette.AMBER_TEXT)
         if (c.is3D) addBadge("3D", Palette.PURPLE_SOFT_BG, Palette.PURPLE_TEXT, ltr = true)
         if (c.isEmergency) addBadge("طوارئ", Palette.RED_SOFT_BG, Palette.RED_TEXT)
+
+        if (currentStatus == 2 && prefs.getBoolean("show_wait_timer", true) && firstSeenMs != null && firstSeenMs > 0L) {
+            val waitText = formatWaitLabel(firstSeenMs)
+            if (waitText.isNotBlank()) addBadge(waitText, Palette.SURFACE_ELEV, Palette.TEXT_SECONDARY)
+        }
         return strip
     }
 
     private fun renderCases() {
         casesContainer.removeAllViews()
         updateStatsChips()
+        updateQueueBanner()
 
         val pinnedMap = getPinnedMap()
         val isCompact = prefs.getBoolean("compact_mode", false)
+        val pinsOnTop = prefs.getBoolean("pins_always_on_top", true)
+        val sortMode = prefs.getString("case_sort_mode", "NAFIS") ?: "NAFIS"
+        val firstSeenMap = getFirstSeenMap(selectedDateStr())
 
         val filtered = allCases.filter { c ->
             val modMatch = (currentModality == "ALL" || c.modality == currentModality)
@@ -2183,7 +2374,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         val allModalitiesByPatient = allCases.filter { !it.isContrastAmpoule && it.modality != "OTHER" }.groupBy { it.patientId }.mapValues { it.value.map { c -> c.modality }.distinct() }
-        val groupedEntries = filtered.groupBy { it.patientId }.entries.sortedByDescending { pinnedMap.containsKey(it.key) }
+        val baseGroups = filtered.groupBy { it.patientId }.entries.toList()
+
+        val sortedGroups = when (sortMode) {
+            "NEWEST" -> baseGroups.sortedByDescending { entry -> entry.value.maxOfOrNull { firstSeenMap[it.orderId] ?: 0L } ?: 0L }
+            "OLDEST" -> baseGroups.sortedBy { entry -> entry.value.minOfOrNull { firstSeenMap[it.orderId] ?: Long.MAX_VALUE } ?: Long.MAX_VALUE }
+            "PRIORITY" -> baseGroups.sortedByDescending { entry ->
+                val e = if (entry.value.any { it.isEmergency }) 2 else 0
+                val c = if (entry.value.any { it.isContrast }) 1 else 0
+                e + c
+            }
+            else -> baseGroups
+        }
+
+        val groupedEntries = if (pinsOnTop) sortedGroups.sortedByDescending { pinnedMap.containsKey(it.key) } else sortedGroups
 
         for ((patientId, patientCases) in groupedEntries) {
             val first = patientCases.first(); val pinReason = pinnedMap[patientId]; val isPinned = pinReason != null
@@ -2253,7 +2457,7 @@ class MainActivity : AppCompatActivity() {
 
             for (c in patientCases) {
                 card.addView(View(this).apply { setBackgroundColor(Color.parseColor(Palette.DIVIDER)); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = dp(9); bottomMargin = dp(8) } })
-                card.addView(makeBadgeStrip(c))
+                card.addView(makeBadgeStrip(c, firstSeenMap[c.orderId]))
                 card.addView(TextView(this).apply { text = c.examName; setTextColor(Color.parseColor(when { c.isEmergency -> Palette.RED_TEXT; c.isContrast -> Palette.AMBER_TEXT; else -> Palette.TEXT_PRIMARY })); textSize = 13f; setPadding(0, dp(4), 0, dp(7)) })
 
                 val noteContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = roundedBg(Palette.AMBER_SOFT_BG, 8f, Palette.AMBER_SOFT_BORDER, 1); setPadding(dp(10), dp(7), dp(8), dp(7)); visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) } }
