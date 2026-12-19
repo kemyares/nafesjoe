@@ -2418,8 +2418,76 @@ class MainActivity : AppCompatActivity() {
             val pinBtn = makeIconOnlyButton("pin", if (isPinned) Palette.AMBER_TEXT else Palette.TEXT_SECONDARY, if (isPinned) Palette.AMBER_SOFT_BG else Palette.SURFACE_ALT, if (isPinned) Palette.AMBER_SOFT_BORDER else Palette.BORDER, 32).apply { layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) }; setOnClickListener { hideKeyboard(); showPinSheet(patientId, first.patientName) } }
             val pacsChip = makeChip("PACS", Palette.BLUE, null, "#FFFFFF", "pacs", 12, 11f, 9, 0, 8f).root.apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32))
-                setOnClickListener { hideKeyboard(); copyToClipboard("PatientID", patientId); openPacsUrl("https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}", "PACS — $patientId") }
-                setOnLongClickListener { copyToClipboard("PACSUrl", "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}"); Toast.makeText(this@MainActivity, "تم نسخ رابط الـ PACS فقط", Toast.LENGTH_SHORT).show(); true }
+                setOnClickListener {
+                    hideKeyboard()
+                    copyToClipboard("PatientID", patientId)
+                    openPacsUrl(
+                        "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}",
+                        "PACS — $patientId"
+                    )
+                }
+                setOnLongClickListener {
+                    hideKeyboard()
+                    val (pSheet, pBox) = createBottomSheet("خيارات البحث في PACS", "${first.patientName} • كود $patientId")
+                    val pacsDate = SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH).format(selectedCal.time)
+                    val todayStr = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH).format(Calendar.getInstance().time)
+                    val isToday = selectedDateStr() == todayStr
+
+                    pBox.addView(makeSheetOptionRow(
+                        "بحث باسم المريض (Contains)",
+                        "يفتح قائمة البحث في PACS بالاسم حتى لو الكود مختلف",
+                        iconKind = "search",
+                        iconColor = Palette.BLUE_TEXT
+                    ) {
+                        pSheet.dismiss()
+                        copyToClipboard("PatientName", first.patientName)
+                        openPacsUrl(
+                            "https://pacs.omegascaneg.com/viewer/#/list?patientname=**${Uri.encode(first.patientName)}",
+                            "PACS — ${first.patientName}"
+                        )
+                    })
+
+                    pBox.addView(makeSheetOptionRow(
+                        if (isToday) "عرض حالات اليوم (today)" else "عرض حالات يوم (${selectedDateStr()})",
+                        "فتح قائمة الفحوصات لهذا التاريخ على SonicDICOM",
+                        iconKind = "calendar",
+                        iconColor = Palette.TEAL_TEXT
+                    ) {
+                        pSheet.dismiss()
+                        val dateParam = if (isToday) "today" else pacsDate
+                        openPacsUrl(
+                            "https://pacs.omegascaneg.com/viewer/#/list?studydate=$dateParam",
+                            "PACS — ${selectedDateStr()}"
+                        )
+                    })
+
+                    pBox.addView(makeSheetOptionRow(
+                        "بحث بالكود في القائمة (List)",
+                        "يعرض كل فحوصات المريض القديمة والجديدة",
+                        iconKind = "pacs",
+                        iconColor = Palette.PURPLE_TEXT
+                    ) {
+                        pSheet.dismiss()
+                        openPacsUrl(
+                            "https://pacs.omegascaneg.com/viewer/#/list?patientid=${Uri.encode(patientId)}",
+                            "PACS List — $patientId"
+                        )
+                    })
+
+                    pBox.addView(makeSheetOptionRow(
+                        "نسخ رابط الـ PACS بالكود",
+                        "ينسخ رابط العارض للحافظة بدون فتح الصفحة",
+                        iconKind = "copy",
+                        iconColor = Palette.TEXT_SECONDARY
+                    ) {
+                        pSheet.dismiss()
+                        copyToClipboard("PACSUrl", "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(patientId)}")
+                        Toast.makeText(this@MainActivity, "تم نسخ رابط الـ PACS فقط", Toast.LENGTH_SHORT).show()
+                    })
+
+                    pSheet.show()
+                    true
+                }
             }
             header.addView(nameCol); header.addView(pinBtn); header.addView(pacsChip); card.addView(header)
 
