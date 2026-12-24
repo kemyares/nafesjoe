@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private val bgHex: String
         get() = when (currentThemeKey) {
-            "GLASS" -> "#0B1228"
+            "GLASS" -> "#030508"
             "AMOLED" -> Palette.BG_AMOLED
             "EMERALD" -> "#071412"
             "OCEAN" -> "#06111F"
@@ -152,7 +152,7 @@ class MainActivity : AppCompatActivity() {
 
     private val surfaceHex: String
         get() = when (currentThemeKey) {
-            "GLASS" -> "#22FFFFFF"
+            "GLASS" -> "#18FFFFFF"
             "AMOLED" -> Palette.SURFACE_AMOLED
             "EMERALD" -> "#0F221F"
             "OCEAN" -> "#0D1E33"
@@ -164,10 +164,10 @@ class MainActivity : AppCompatActivity() {
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.parseColor("#0B1228"),
-                    Color.parseColor("#16284A"),
-                    Color.parseColor("#0D2636"),
-                    Color.parseColor("#11172E")
+                    Color.parseColor("#000000"),
+                    Color.parseColor("#050911"),
+                    Color.parseColor("#08101E"),
+                    Color.parseColor("#020306")
                 )
             )
         } else {
@@ -987,8 +987,15 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            setBackgroundColor(Color.parseColor(bgHex))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            settings.loadsImagesAutomatically = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
@@ -1040,15 +1047,15 @@ class MainActivity : AppCompatActivity() {
     private fun roundedBg(fillHex: String, radiusDp: Float = 8f, strokeHex: String? = null, strokeWidthDp: Int = 1): GradientDrawable {
         val resolvedFill = if (isGlassTheme) {
             when (fillHex.uppercase()) {
-                Palette.SURFACE_DARK.uppercase(), "#121926" -> "#1FFFFFFF"
-                Palette.SURFACE_ALT.uppercase(), "#172030" -> "#24FFFFFF"
-                Palette.SURFACE_ELEV.uppercase(), "#1D293B" -> "#2EFFFFFF"
-                Palette.BLUE_SOFT_BG.uppercase() -> "#3838BDF8"
-                Palette.GREEN_SOFT_BG.uppercase() -> "#3334D399"
-                Palette.TEAL_SOFT_BG.uppercase() -> "#332DD4BF"
-                Palette.AMBER_SOFT_BG.uppercase() -> "#33FBBF24"
-                Palette.RED_SOFT_BG.uppercase() -> "#33FB7185"
-                Palette.PURPLE_SOFT_BG.uppercase() -> "#33C4B5FD"
+                Palette.SURFACE_DARK.uppercase(), "#121926" -> "#14FFFFFF"
+                Palette.SURFACE_ALT.uppercase(), "#172030" -> "#1AFFFFFF"
+                Palette.SURFACE_ELEV.uppercase(), "#1D293B" -> "#24FFFFFF"
+                Palette.BLUE_SOFT_BG.uppercase() -> "#2E38BDF8"
+                Palette.GREEN_SOFT_BG.uppercase() -> "#2A34D399"
+                Palette.TEAL_SOFT_BG.uppercase() -> "#2A2DD4BF"
+                Palette.AMBER_SOFT_BG.uppercase() -> "#2AFBBF24"
+                Palette.RED_SOFT_BG.uppercase() -> "#2AFB7185"
+                Palette.PURPLE_SOFT_BG.uppercase() -> "#2AC4B5FD"
                 else -> fillHex
             }
         } else {
@@ -1056,7 +1063,7 @@ class MainActivity : AppCompatActivity() {
         }
         val resolvedStroke = if (isGlassTheme && strokeHex != null) {
             when (strokeHex.uppercase()) {
-                Palette.BORDER.uppercase(), Palette.BORDER_LIGHT.uppercase() -> "#3DFFFFFF"
+                Palette.BORDER.uppercase(), Palette.BORDER_LIGHT.uppercase() -> "#2EFFFFFF"
                 Palette.BLUE_SOFT_BORDER.uppercase() -> "#6638BDF8"
                 else -> strokeHex
             }
