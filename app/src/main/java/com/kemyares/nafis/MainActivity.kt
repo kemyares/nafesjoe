@@ -1015,6 +1015,52 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
         })
         webContainer.addView(webView)
+        webContainer.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(Palette.BORDER))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        })
+        val pacsBottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor(surfaceHex))
+            setPadding(dp(8), dp(8), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val bToday = makeChip("List اليوم", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEAL_TEXT, null, 12, 11f, 6, 7, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
+        }
+        bToday.root.setOnClickListener {
+            openInternalWeb("https://pacs.omegascaneg.com/viewer/#/list?studydate=today", "PACS — اليوم")
+        }
+        val bSwitch = makeChip("Viewer / List", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.BLUE_TEXT, null, 12, 11f, 6, 7, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(5) }
+        }
+        bSwitch.root.setOnClickListener {
+            val u = currentWebUrl
+            if (u.contains("/viewer/#/viewer")) {
+                webView.loadUrl(u.replace("/viewer/#/viewer", "/viewer/#/list"))
+            } else if (u.contains("/viewer/#/list")) {
+                webView.loadUrl(u.replace("/viewer/#/list", "/viewer/#/viewer"))
+            } else {
+                openInternalWeb("https://pacs.omegascaneg.com/viewer/#/list?studydate=today", "PACS — اليوم")
+            }
+        }
+        val bShare = makeChip("شير PACS", Palette.GREEN, null, "#FFFFFF", null, 12, 11f, 6, 7, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
+        }
+        bShare.root.setOnClickListener {
+            val target = if (currentWebUrl.contains("pacs.omegascaneg.com")) currentWebUrl else "https://pacs.omegascaneg.com/viewer/#/list?studydate=today"
+            runBackgroundPacsShare(target, "شير PACS")
+        }
+        val bHub = makeChip("بحث", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 12, 11f, 6, 7, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f)
+        }
+        bHub.root.setOnClickListener { showKemSonicHubSheet() }
+        pacsBottomBar.addView(bToday.root)
+        pacsBottomBar.addView(bSwitch.root)
+        pacsBottomBar.addView(bShare.root)
+        pacsBottomBar.addView(bHub.root)
+        webContainer.addView(pacsBottomBar)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -1468,7 +1514,7 @@ class MainActivity : AppCompatActivity() {
         val liveShift = prefs.getBoolean("live_shift_enabled", false)
         val notifEnabled = prefs.getBoolean("notifications_enabled", true)
         val notifyModality = prefs.getString("notify_modality", "ALL") ?: "ALL"
-        val internalPacs = prefs.getBoolean("internal_pacs", false)
+        val internalPacs = prefs.getBoolean("internal_pacs", true)
         val amoledMode = prefs.getBoolean("amoled_mode", false)
         val waTemplate = prefs.getString("wa_template", "MEDICAL") ?: "MEDICAL"
 
@@ -2448,7 +2494,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openPacsUrl(url: String, title: String) {
-        if (prefs.getBoolean("internal_pacs", false)) openInternalWeb(url, title) else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        if (prefs.getBoolean("internal_pacs", true)) openInternalWeb(url, title) else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     private fun scheduleBackgroundSync() {
@@ -2905,7 +2951,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = roundedBg(surfaceHex, 0f, Palette.BORDER, 1)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(14), dp(28), dp(14), dp(14))
         }
         val backChip = makeChip("رجوع", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 12, 12f, 12, 7, 12f)
         backChip.root.setOnClickListener { sheet.dismiss() }
@@ -2952,6 +2998,7 @@ class MainActivity : AppCompatActivity() {
             trailingBg = Palette.BLUE_SOFT_BG,
             trailingColor = Palette.BLUE_TEXT
         ) {
+            sheet.dismiss()
             showCustomPacsSearchSheet()
         })
 
@@ -2961,6 +3008,7 @@ class MainActivity : AppCompatActivity() {
             iconKind = "calendar",
             iconColor = Palette.TEAL_TEXT
         ) {
+            sheet.dismiss()
             openPacsUrl("https://pacs.omegascaneg.com/viewer/#/list?studydate=$todayParam", "PACS — اليوم")
         })
 
@@ -2981,6 +3029,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             chip.root.setOnClickListener {
+                sheet.dismiss()
                 openPacsUrl(
                     "https://pacs.omegascaneg.com/viewer/#/list?studydate=$todayParam&modality=$mod",
                     "PACS — $label"
@@ -2996,6 +3045,7 @@ class MainActivity : AppCompatActivity() {
             iconKind = "calendar",
             iconColor = Palette.AMBER_TEXT
         ) {
+            sheet.dismiss()
             openPacsUrl("https://pacs.omegascaneg.com/viewer/#/list?studydate=$yestParam", "PACS — أمس")
         })
 
@@ -3008,7 +3058,7 @@ class MainActivity : AppCompatActivity() {
             ProTools.showServerStatusSheet(this, uiScope)
         })
 
-        val internalPacs = prefs.getBoolean("internal_pacs", false)
+        val internalPacs = prefs.getBoolean("internal_pacs", true)
         box.addView(makeSheetOptionRow(
             "طريقة فتح PACS",
             "اختر الفتح داخل التطبيق أو عبر متصفح Chrome",
