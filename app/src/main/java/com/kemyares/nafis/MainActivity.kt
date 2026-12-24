@@ -1271,7 +1271,10 @@ class MainActivity : AppCompatActivity() {
     private fun createBottomSheet(title: String, subtitle: String? = null): Pair<BottomSheetDialog, LinearLayout> {
         val dialog = BottomSheetDialog(this)
         val density = resources.displayMetrics.density
-        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isNestedScrollingEnabled = true
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -1307,7 +1310,12 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(container)
         dialog.setContentView(scroll)
         dialog.setOnShowListener {
-            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheetView ->
+                sheetView.setBackgroundColor(Color.TRANSPARENT)
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheetView)
+                behavior.skipCollapsed = true
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            }
         }
         return dialog to container
     }
@@ -3597,7 +3605,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-        mainHandler.postDelayed(timeoutRunnable, 22_000L)
+        mainHandler.postDelayed(timeoutRunnable, 45_000L)
 
         hiddenWeb.addJavascriptInterface(object {
             @android.webkit.JavascriptInterface
