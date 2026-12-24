@@ -125,8 +125,33 @@ class MainActivity : AppCompatActivity() {
         const val PIN_BORDER = "#D97706"
     }
 
-    private val bgHex: String get() = if (prefs.getBoolean("amoled_mode", false)) Palette.BG_AMOLED else Palette.BG_DARK
-    private val surfaceHex: String get() = if (prefs.getBoolean("amoled_mode", false)) Palette.SURFACE_AMOLED else Palette.SURFACE_DARK
+    private val currentThemeKey: String
+        get() = prefs.getString("app_theme", null)
+            ?: if (prefs.getBoolean("amoled_mode", false)) "AMOLED" else "MIDNIGHT"
+
+    private val currentThemeLabel: String
+        get() = when (currentThemeKey) {
+            "AMOLED" -> "AMOLED"
+            "EMERALD" -> "زمردي"
+            "OCEAN" -> "محيطي"
+            else -> "ليلي"
+        }
+
+    private val bgHex: String
+        get() = when (currentThemeKey) {
+            "AMOLED" -> Palette.BG_AMOLED
+            "EMERALD" -> "#071412"
+            "OCEAN" -> "#06111F"
+            else -> Palette.BG_DARK
+        }
+
+    private val surfaceHex: String
+        get() = when (currentThemeKey) {
+            "AMOLED" -> Palette.SURFACE_AMOLED
+            "EMERALD" -> "#0F221F"
+            "OCEAN" -> "#0D1E33"
+            else -> Palette.SURFACE_DARK
+        }
 
     private class ActionChip(
         val root: LinearLayout,
@@ -1191,16 +1216,29 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = makeRipple(if (selected) Palette.BLUE_SOFT_BG else Palette.SURFACE_ALT, if (selected) Palette.BLUE_SOFT_BORDER else Palette.BORDER, 10f, 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+            background = makeRipple(if (selected) Palette.BLUE_SOFT_BG else Palette.SURFACE_ALT, if (selected) Palette.BLUE_SOFT_BORDER else Palette.BORDER, 14f, 1)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
             setOnClickListener { onClick() }
         }
         if (iconKind != null) {
-            row.addView(ImageView(this).apply {
-                setImageDrawable(makeIcon(iconKind, if (selected) Palette.BLUE_TEXT else iconColor, 17))
-                layoutParams = LinearLayout.LayoutParams(dp(17), dp(17)).apply { marginEnd = dp(10) }
-            })
+            val resolvedIconColor = if (selected) Palette.BLUE_TEXT else iconColor
+            val parsedIconColor = try { Color.parseColor(resolvedIconColor) } catch (_: Exception) { Color.parseColor(Palette.TEXT_SECONDARY) }
+            val badgeBg = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(11).toFloat()
+                setColor(Color.argb(34, Color.red(parsedIconColor), Color.green(parsedIconColor), Color.blue(parsedIconColor)))
+            }
+            val iconWrap = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                background = badgeBg
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
+                addView(ImageView(this@MainActivity).apply {
+                    setImageDrawable(makeIcon(iconKind, resolvedIconColor, 18))
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                })
+            }
+            row.addView(iconWrap)
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1209,14 +1247,14 @@ class MainActivity : AppCompatActivity() {
         textCol.addView(TextView(this).apply {
             text = title
             setTextColor(Color.parseColor(if (selected) Palette.BLUE_TEXT else Palette.TEXT_PRIMARY))
-            textSize = 13f
+            textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
         })
         if (!subtitle.isNullOrBlank()) {
             textCol.addView(TextView(this).apply {
                 text = subtitle
                 setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
-                textSize = 11f
+                textSize = 11.5f
                 setPadding(0, dp(2), 0, 0)
             })
         }
@@ -1227,8 +1265,8 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor(trailingColor))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg(trailingBg, 12f)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
+                background = roundedBg(trailingBg, 14f)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }
             })
         } else if (selected) {
@@ -1506,15 +1544,14 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
-            "وضع AMOLED الأسود الصافي", "خلفية سوداء #000000 مريحة لأوض التحكم الضلمة", iconKind = "gear",
-            iconColor = Palette.TEXT_PRIMARY,
-            trailingText = if (amoledMode) "مفعّل" else "عادي",
-            trailingBg = if (amoledMode) Palette.BLUE_SOFT_BG else Palette.SURFACE_ELEV,
-            trailingColor = if (amoledMode) Palette.BLUE_TEXT else Palette.TEXT_SECONDARY
+            "ثيم ومظهر التطبيق", "اختر من بين 4 ثيمات (ليلي / AMOLED / زمردي / محيطي)", iconKind = "gear",
+            iconColor = Palette.PURPLE_TEXT,
+            trailingText = currentThemeLabel,
+            trailingBg = Palette.PURPLE_SOFT_BG,
+            trailingColor = Palette.PURPLE_TEXT
         ) {
-            prefs.edit().putBoolean("amoled_mode", !amoledMode).apply()
             dialog.dismiss()
-            recreate()
+            showThemePickerSheet()
         })
 
         container.addView(makeSheetOptionRow(
@@ -1522,6 +1559,39 @@ class MainActivity : AppCompatActivity() {
             iconColor = Palette.BLUE_TEXT, trailingText = "فتح"
         ) { dialog.dismiss(); showBackupRestoreSheet() })
 
+        dialog.show()
+    }
+
+    private fun showThemePickerSheet() {
+        val (dialog, container) = createBottomSheet("ثيم ومظهر التطبيق", "يتغير اللون فوراً ويُحفظ تلقائياً")
+        val themes = listOf(
+            Triple("MIDNIGHT", "الليلي الكحلي (Midnight Slate)", "ثيم طبي هادئ وعصري #0A0F18"),
+            Triple("AMOLED", "أسود صافي (AMOLED Black)", "خلفية #000000 مريحة لغرف التحكم المظلمة"),
+            Triple("EMERALD", "الزمردي الداكن (Emerald Night)", "أخضر داكن مريح للعين #071412"),
+            Triple("OCEAN", "المحيطي العميق (Deep Ocean)", "أزرق عميق عالي التباين #06111F")
+        )
+        themes.forEach { (key, title, desc) ->
+            val selected = currentThemeKey == key
+            container.addView(makeSheetOptionRow(
+                title = title,
+                subtitle = desc,
+                selected = selected,
+                iconKind = "gear",
+                iconColor = when (key) {
+                    "EMERALD" -> Palette.GREEN_TEXT
+                    "OCEAN" -> Palette.BLUE_TEXT
+                    "AMOLED" -> Palette.TEXT_PRIMARY
+                    else -> Palette.PURPLE_TEXT
+                }
+            ) {
+                prefs.edit()
+                    .putString("app_theme", key)
+                    .putBoolean("amoled_mode", key == "AMOLED")
+                    .apply()
+                dialog.dismiss()
+                recreate()
+            })
+        }
         dialog.show()
     }
 
