@@ -1599,6 +1599,15 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
+            "واجهة Kem Sonic الكاملة (PACS Hub)", "بحث بالاسم/الكود، شير رابط الفحص، فحوصات اليوم والأجهزة", iconKind = "pacs",
+            iconColor = Palette.TEAL_TEXT, trailingText = "فتح",
+            trailingBg = Palette.TEAL_SOFT_BG, trailingColor = Palette.TEAL_TEXT
+        ) {
+            dialog.dismiss()
+            showKemSonicHubSheet()
+        })
+
+        container.addView(makeSheetOptionRow(
             "ثيم ومظهر التطبيق", "اختر من بين 5 ثيمات (زجاجي Glass / ليلي / AMOLED / زمردي / محيطي)", iconKind = "gear",
             iconColor = Palette.PURPLE_TEXT,
             trailingText = currentThemeLabel,
@@ -2645,7 +2654,7 @@ class MainActivity : AppCompatActivity() {
                         trailingColor = Palette.AMBER_TEXT
                     ) {
                         pSheet.dismiss()
-                        showCustomPacsSearchSheet(patientId, first.patientName)
+                        showCustomPacsSearchSheet(patientId, first.patientName, first)
                     })
 
                     pBox.addView(makeSheetOptionRow(
@@ -2880,7 +2889,108 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCustomPacsSearchSheet(defaultPatientId: String = "", defaultPatientName: String = "") {
+    private fun showKemSonicHubSheet() {
+        val (sheet, box) = createBottomSheet(
+            "Kem Sonic — واجهة PACS الكاملة",
+            "كل أدوات البحث السريع، فحوصات اليوم، الأجهزة، ومشاركة الروابط"
+        )
+
+        val todayParam = "today"
+        val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val fmtPacs = SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH)
+        val yestParam = "${fmtPacs.format(yestCal.time)}-${fmtPacs.format(yestCal.time)}"
+
+        box.addView(makeSheetOptionRow(
+            "بحث مخصص بالكود أو الاسم (عربي → إنجليزي)",
+            "اكتب الاسم أو الكود مع فلتر الجهاز والتاريخ ومشاركة الكود",
+            iconKind = "search",
+            iconColor = Palette.BLUE_TEXT,
+            trailingText = "فتح",
+            trailingBg = Palette.BLUE_SOFT_BG,
+            trailingColor = Palette.BLUE_TEXT
+        ) {
+            sheet.dismiss()
+            showCustomPacsSearchSheet()
+        })
+
+        box.addView(makeSheetOptionRow(
+            "فحوصات اليوم (Today)",
+            "فتح قائمة جميع فحوصات اليوم على SonicDICOM",
+            iconKind = "calendar",
+            iconColor = Palette.TEAL_TEXT
+        ) {
+            sheet.dismiss()
+            openPacsUrl("https://pacs.omegascaneg.com/viewer/#/list?studydate=$todayParam", "PACS — اليوم")
+        })
+
+        val quickModRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        listOf("CT اليوم" to "ct", "MR اليوم" to "mr", "CR اليوم" to "cr", "DX اليوم" to "dx").forEachIndexed { idx, (label, mod) ->
+            val chip = makeChip(
+                label, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.BLUE_TEXT,
+                null, 12, 11f, 4, 8, 12f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 3) marginEnd = dp(5)
+                }
+            }
+            chip.root.setOnClickListener {
+                sheet.dismiss()
+                openPacsUrl(
+                    "https://pacs.omegascaneg.com/viewer/#/list?studydate=$todayParam&modality=$mod",
+                    "PACS — $label"
+                )
+            }
+            quickModRow.addView(chip.root)
+        }
+        box.addView(quickModRow)
+
+        box.addView(makeSheetOptionRow(
+            "فحوصات أمس (Yesterday)",
+            "فتح قائمة فحوصات أمس مباشرة على SonicDICOM",
+            iconKind = "calendar",
+            iconColor = Palette.AMBER_TEXT
+        ) {
+            sheet.dismiss()
+            openPacsUrl("https://pacs.omegascaneg.com/viewer/#/list?studydate=$yestParam", "PACS — أمس")
+        })
+
+        box.addView(makeSheetOptionRow(
+            "اختبار سرعة سيرفرات النفيس و PACS",
+            "فحص حالة الاتصال وزمن الاستجابة",
+            iconKind = "refresh",
+            iconColor = Palette.GREEN_TEXT
+        ) {
+            sheet.dismiss()
+            ProTools.showServerStatusSheet(this, uiScope)
+        })
+
+        val internalPacs = prefs.getBoolean("internal_pacs", false)
+        box.addView(makeSheetOptionRow(
+            "طريقة فتح PACS",
+            "اختر الفتح داخل التطبيق أو عبر متصفح Chrome",
+            iconKind = "pacs",
+            iconColor = Palette.PURPLE_TEXT,
+            trailingText = if (internalPacs) "داخلي" else "Chrome"
+        ) {
+            prefs.edit().putBoolean("internal_pacs", !internalPacs).apply()
+            sheet.dismiss()
+            showKemSonicHubSheet()
+        })
+
+        sheet.show()
+    }
+
+    private fun showCustomPacsSearchSheet(
+        defaultPatientId: String = "",
+        defaultPatientName: String = "",
+        caseObj: RadiationCase? = null
+    ) {
         val (sheet, box) = createBottomSheet(
             "بحث PACS المخصص (Kem Sonic)",
             "اكتب الاسم (عربي أو إنجليزي) أو الكود مع اختيار الجهاز والتاريخ"
@@ -3047,6 +3157,44 @@ class MainActivity : AppCompatActivity() {
                     "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(idVal)}",
                     "PACS — $idVal"
                 )
+            }
+        })
+
+        box.addView(makeSheetOptionRow(
+            "شير رابط الفحص (Share Link)",
+            if (caseObj != null) "يجلب رابط الشير الفعلي للفحص وينسخه ويشاركه" else "يشارك رابط قائمة البحث الحالية في PACS",
+            iconKind = "link",
+            iconColor = Palette.AMBER_TEXT,
+            trailingText = "شير",
+            trailingBg = Palette.AMBER_SOFT_BG,
+            trailingColor = Palette.AMBER_TEXT
+        ) {
+            val (fallbackUrl, _) = buildSearchUrl()
+            sheet.dismiss()
+            if (caseObj != null) {
+                uiScope.launch {
+                    try {
+                        val link = repo.fetchCaseDetails(caseObj.orderId, caseObj.editUrl).shareLink
+                        val finalUrl = if (!link.isNullOrBlank()) link else fallbackUrl
+                        copyToClipboard("ShareLink", finalUrl)
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "${caseObj.patientName}\n$finalUrl")
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "مشاركة رابط الفحص"))
+                    } catch (_: SessionExpiredException) {
+                        markSessionExpired()
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "تعذر جلب رابط الشير حالياً", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } else {
+                copyToClipboard("PACSUrl", fallbackUrl)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, fallbackUrl)
+                }
+                startActivity(Intent.createChooser(shareIntent, "مشاركة رابط الفحص"))
             }
         })
 
