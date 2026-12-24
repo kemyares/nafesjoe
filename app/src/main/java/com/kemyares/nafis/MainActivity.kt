@@ -129,8 +129,12 @@ class MainActivity : AppCompatActivity() {
         get() = prefs.getString("app_theme", null)
             ?: if (prefs.getBoolean("amoled_mode", false)) "AMOLED" else "MIDNIGHT"
 
+    private val isGlassTheme: Boolean
+        get() = currentThemeKey == "GLASS"
+
     private val currentThemeLabel: String
         get() = when (currentThemeKey) {
+            "GLASS" -> "زجاجي Glass"
             "AMOLED" -> "AMOLED"
             "EMERALD" -> "زمردي"
             "OCEAN" -> "محيطي"
@@ -139,6 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private val bgHex: String
         get() = when (currentThemeKey) {
+            "GLASS" -> "#0B1228"
             "AMOLED" -> Palette.BG_AMOLED
             "EMERALD" -> "#071412"
             "OCEAN" -> "#06111F"
@@ -147,11 +152,28 @@ class MainActivity : AppCompatActivity() {
 
     private val surfaceHex: String
         get() = when (currentThemeKey) {
+            "GLASS" -> "#22FFFFFF"
             "AMOLED" -> Palette.SURFACE_AMOLED
             "EMERALD" -> "#0F221F"
             "OCEAN" -> "#0D1E33"
             else -> Palette.SURFACE_DARK
         }
+
+    private fun makeAppBackground(): android.graphics.drawable.Drawable {
+        return if (isGlassTheme) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#0B1228"),
+                    Color.parseColor("#16284A"),
+                    Color.parseColor("#0D2636"),
+                    Color.parseColor("#11172E")
+                )
+            )
+        } else {
+            android.graphics.drawable.ColorDrawable(Color.parseColor(bgHex))
+        }
+    }
 
     private class ActionChip(
         val root: LinearLayout,
@@ -256,7 +278,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         rootLayout = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor(bgHex))
+            background = makeAppBackground()
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
@@ -1016,11 +1038,37 @@ class MainActivity : AppCompatActivity() {
     private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 
     private fun roundedBg(fillHex: String, radiusDp: Float = 8f, strokeHex: String? = null, strokeWidthDp: Int = 1): GradientDrawable {
+        val resolvedFill = if (isGlassTheme) {
+            when (fillHex.uppercase()) {
+                Palette.SURFACE_DARK.uppercase(), "#121926" -> "#1FFFFFFF"
+                Palette.SURFACE_ALT.uppercase(), "#172030" -> "#24FFFFFF"
+                Palette.SURFACE_ELEV.uppercase(), "#1D293B" -> "#2EFFFFFF"
+                Palette.BLUE_SOFT_BG.uppercase() -> "#3838BDF8"
+                Palette.GREEN_SOFT_BG.uppercase() -> "#3334D399"
+                Palette.TEAL_SOFT_BG.uppercase() -> "#332DD4BF"
+                Palette.AMBER_SOFT_BG.uppercase() -> "#33FBBF24"
+                Palette.RED_SOFT_BG.uppercase() -> "#33FB7185"
+                Palette.PURPLE_SOFT_BG.uppercase() -> "#33C4B5FD"
+                else -> fillHex
+            }
+        } else {
+            fillHex
+        }
+        val resolvedStroke = if (isGlassTheme && strokeHex != null) {
+            when (strokeHex.uppercase()) {
+                Palette.BORDER.uppercase(), Palette.BORDER_LIGHT.uppercase() -> "#3DFFFFFF"
+                Palette.BLUE_SOFT_BORDER.uppercase() -> "#6638BDF8"
+                else -> strokeHex
+            }
+        } else {
+            strokeHex
+        }
+        val resolvedRadius = if (isGlassTheme && radiusDp >= 8f) radiusDp + 4f else radiusDp
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(radiusDp)
-            setColor(Color.parseColor(fillHex))
-            if (strokeHex != null && strokeWidthDp > 0) setStroke(dp(strokeWidthDp).coerceAtLeast(1), Color.parseColor(strokeHex))
+            cornerRadius = dpF(resolvedRadius)
+            setColor(Color.parseColor(resolvedFill))
+            if (resolvedStroke != null && strokeWidthDp > 0) setStroke(dp(strokeWidthDp).coerceAtLeast(1), Color.parseColor(resolvedStroke))
         }
     }
 
@@ -1544,7 +1592,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
-            "ثيم ومظهر التطبيق", "اختر من بين 4 ثيمات (ليلي / AMOLED / زمردي / محيطي)", iconKind = "gear",
+            "ثيم ومظهر التطبيق", "اختر من بين 5 ثيمات (زجاجي Glass / ليلي / AMOLED / زمردي / محيطي)", iconKind = "gear",
             iconColor = Palette.PURPLE_TEXT,
             trailingText = currentThemeLabel,
             trailingBg = Palette.PURPLE_SOFT_BG,
@@ -1565,6 +1613,7 @@ class MainActivity : AppCompatActivity() {
     private fun showThemePickerSheet() {
         val (dialog, container) = createBottomSheet("ثيم ومظهر التطبيق", "يتغير اللون فوراً ويُحفظ تلقائياً")
         val themes = listOf(
+            Triple("GLASS", "الزجاجي الشفاف (Liquid Glass)", "تأثير شفافية وإطارات لامعة مستوحى من Apple و Oppo"),
             Triple("MIDNIGHT", "الليلي الكحلي (Midnight Slate)", "ثيم طبي هادئ وعصري #0A0F18"),
             Triple("AMOLED", "أسود صافي (AMOLED Black)", "خلفية #000000 مريحة لغرف التحكم المظلمة"),
             Triple("EMERALD", "الزمردي الداكن (Emerald Night)", "أخضر داكن مريح للعين #071412"),
@@ -1578,6 +1627,7 @@ class MainActivity : AppCompatActivity() {
                 selected = selected,
                 iconKind = "gear",
                 iconColor = when (key) {
+                    "GLASS" -> Palette.TEAL_TEXT
                     "EMERALD" -> Palette.GREEN_TEXT
                     "OCEAN" -> Palette.BLUE_TEXT
                     "AMOLED" -> Palette.TEXT_PRIMARY
