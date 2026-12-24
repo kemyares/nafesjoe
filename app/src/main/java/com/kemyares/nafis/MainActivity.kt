@@ -2679,6 +2679,15 @@ class MainActivity : AppCompatActivity() {
                         )
                     })
 
+                    val dateParam = if (isToday) "today" else "$pacsDate-$pacsDate"
+                    val caseSonicMod = when (first.modality.uppercase(Locale.ENGLISH)) {
+                        "MRI", "MR" -> "mr"
+                        "CT" -> "ct"
+                        "CR" -> "cr"
+                        "DX" -> "dx"
+                        else -> ""
+                    }
+
                     pBox.addView(makeSheetOptionRow(
                         if (isToday) "عرض حالات اليوم (today)" else "عرض حالات يوم (${selectedDateStr()})",
                         "فتح قائمة الفحوصات لهذا التاريخ على SonicDICOM",
@@ -2686,15 +2695,59 @@ class MainActivity : AppCompatActivity() {
                         iconColor = Palette.TEAL_TEXT
                     ) {
                         pSheet.dismiss()
-                        val dateParam = if (isToday) "today" else pacsDate
                         openPacsUrl(
                             "https://pacs.omegascaneg.com/viewer/#/list?studydate=$dateParam",
                             "PACS — ${selectedDateStr()}"
                         )
                     })
 
+                    val modRow = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(8) }
+                    }
+                    listOf("CT" to "ct", "MR" to "mr", "CR" to "cr", "DX" to "dx").forEachIndexed { idx, (label, mod) ->
+                        val chip = makeChip(
+                            if (isToday) "$label اليوم" else label,
+                            Palette.SURFACE_ELEV,
+                            Palette.BORDER_LIGHT,
+                            Palette.BLUE_TEXT,
+                            null, 12, 11f, 6, 8, 12f
+                        ).apply {
+                            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (idx < 3) marginEnd = dp(6)
+                            }
+                        }
+                        chip.root.setOnClickListener {
+                            pSheet.dismiss()
+                            openPacsUrl(
+                                "https://pacs.omegascaneg.com/viewer/#/list?studydate=$dateParam&modality=$mod",
+                                "PACS $label — ${selectedDateStr()}"
+                            )
+                        }
+                        modRow.addView(chip.root)
+                    }
+                    pBox.addView(modRow)
+
+                    if (caseSonicMod.isNotEmpty()) {
+                        pBox.addView(makeSheetOptionRow(
+                            "فحوصات ${caseSonicMod.uppercase(Locale.ENGLISH)} لهذا المريض فقط",
+                            "مقارنة فحوصات ${first.patientName} على نفس الجهاز",
+                            iconKind = "pacs",
+                            iconColor = Palette.GREEN_TEXT
+                        ) {
+                            pSheet.dismiss()
+                            openPacsUrl(
+                                "https://pacs.omegascaneg.com/viewer/#/list?patientid=${Uri.encode(patientId)}&modality=$caseSonicMod",
+                                "PACS ${caseSonicMod.uppercase(Locale.ENGLISH)} — $patientId"
+                            )
+                        })
+                    }
+
                     pBox.addView(makeSheetOptionRow(
-                        "بحث بالكود في القائمة (List)",
+                        "بحث بالكود في القائمة (List / مقارنة)",
                         "يعرض كل فحوصات المريض القديمة والجديدة",
                         iconKind = "pacs",
                         iconColor = Palette.PURPLE_TEXT
