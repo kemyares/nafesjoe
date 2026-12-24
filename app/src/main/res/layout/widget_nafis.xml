@@ -3,16 +3,16 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#161B22"
+    android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="14dp">
 
     <TextView
         android:id="@+id/widget_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Nafis Monitor"
-        android:textColor="#F0F6FC"
+        android:textColor="#F8FAFC"
         android:textSize="13sp"
         android:textStyle="bold" />
 
@@ -20,9 +20,9 @@
         android:id="@+id/widget_counts"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="5dp"
         android:text="فحوصات: -- | CT: -- | MRI: -- | CR: --"
-        android:textColor="#79C0FF"
+        android:textColor="#38BDF8"
         android:textSize="12sp"
         android:textStyle="bold" />
 
@@ -30,8 +30,8 @@
         android:id="@+id/widget_updated"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_marginTop="4dp"
         android:text="اضغط لفتح التطبيق"
-        android:textColor="#8B949E"
+        android:textColor="#94A3B8"
         android:textSize="10sp" />
 </LinearLayout>
