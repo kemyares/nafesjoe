@@ -1,5 +1,9 @@
 # Keep app classes used by Android framework (Manifest components, Workers)
 -keep class com.kemyares.nafis.MainActivity { *; }
+-keep class com.kemyares.nafis.ShareWebViewActivity { *; }
+-keepclassmembers class com.kemyares.nafis.ShareWebViewActivity$* {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -keep class com.kemyares.nafis.ShiftMonitorService { *; }
 -keep class com.kemyares.nafis.NotificationActionReceiver { *; }
 -keep class com.kemyares.nafis.NafisWidgetProvider { *; }

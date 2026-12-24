@@ -3161,6 +3161,31 @@ class MainActivity : AppCompatActivity() {
         })
 
         box.addView(makeSheetOptionRow(
+            "شير من PACS تلقائي (مثل Kem Sonic)",
+            "يفتح SonicDICOM ويضغط Share ويستخرج رابط الـ Viewer تلقائياً",
+            iconKind = "link",
+            iconColor = Palette.GREEN_TEXT,
+            trailingText = "تلقائي",
+            trailingBg = Palette.GREEN_SOFT_BG,
+            trailingColor = Palette.GREEN_TEXT
+        ) {
+            val idVal = etId.text.toString().trim()
+            val (searchUrl, searchTitle) = buildSearchUrl()
+            val targetUrl = if (idVal.isNotEmpty()) {
+                "https://pacs.omegascaneg.com/viewer/#/list?patientid=${Uri.encode(idVal)}"
+            } else {
+                searchUrl
+            }
+            sheet.dismiss()
+            val intent = Intent(this, ShareWebViewActivity::class.java).apply {
+                putExtra("url", targetUrl)
+                putExtra("title", if (idVal.isNotEmpty()) "شير PACS — $idVal" else "شير $searchTitle")
+                putExtra("auto_share", true)
+            }
+            startActivity(intent)
+        })
+
+        box.addView(makeSheetOptionRow(
             "شير رابط الفحص (Share Link)",
             if (caseObj != null) "يجلب رابط الشير الفعلي للفحص وينسخه ويشاركه" else "يشارك رابط قائمة البحث الحالية في PACS",
             iconKind = "link",
