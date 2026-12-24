@@ -2636,6 +2636,19 @@ class MainActivity : AppCompatActivity() {
                     val engWildcardShort = if (engWords.isNotEmpty()) engWords.take(2).joinToString("*", prefix = "*", postfix = "*") else engShort
 
                     pBox.addView(makeSheetOptionRow(
+                        "بحث مخصص ومشاركة الكود (Kem Sonic)",
+                        "اكتب الاسم أو الكود، اختر الجهاز والتاريخ، أو شارك الكود",
+                        iconKind = "pacs",
+                        iconColor = Palette.AMBER_TEXT,
+                        trailingText = "فتح",
+                        trailingBg = Palette.AMBER_SOFT_BG,
+                        trailingColor = Palette.AMBER_TEXT
+                    ) {
+                        pSheet.dismiss()
+                        showCustomPacsSearchSheet(patientId, first.patientName)
+                    })
+
+                    pBox.addView(makeSheetOptionRow(
                         "بحث بالاسم بالإنجليزي (Kem Sonic)",
                         "الاسم المترجم: $engFull",
                         iconKind = "search",
@@ -2865,6 +2878,229 @@ class MainActivity : AppCompatActivity() {
             }
             casesContainer.addView(cardOuter)
         }
+    }
+
+    private fun showCustomPacsSearchSheet(defaultPatientId: String = "", defaultPatientName: String = "") {
+        val (sheet, box) = createBottomSheet(
+            "بحث PACS المخصص (Kem Sonic)",
+            "اكتب الاسم (عربي أو إنجليزي) أو الكود مع اختيار الجهاز والتاريخ"
+        )
+
+        var selectedMod = ""
+        var selectedDate = ""
+
+        val etId = EditText(this).apply {
+            setText(defaultPatientId)
+            hint = "كود المريض (Patient ID)"
+            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 13.5f
+            background = roundedBg(Palette.SURFACE_ALT, 12f, Palette.BORDER, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        box.addView(etId)
+
+        val etName = EditText(this).apply {
+            setText(defaultPatientName)
+            hint = "اسم المريض (عربي يُترجم تلقائياً أو إنجليزي)"
+            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 13.5f
+            background = roundedBg(Palette.SURFACE_ALT, 12f, Palette.BORDER, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        box.addView(etName)
+
+        val modRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val modChips = mutableListOf<Pair<String, ActionChip>>()
+        listOf("" to "الكل", "ct" to "CT", "mr" to "MR", "cr" to "CR", "dx" to "DX").forEachIndexed { idx, (key, label) ->
+            val chip = makeChip(
+                label,
+                if (key == selectedMod) Palette.BLUE else Palette.SURFACE_ELEV,
+                if (key == selectedMod) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
+                if (key == selectedMod) "#FFFFFF" else Palette.TEXT_SECONDARY,
+                null, 12, 11f, 4, 7, 10f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 4) marginEnd = dp(4)
+                }
+            }
+            chip.root.setOnClickListener {
+                selectedMod = key
+                modChips.forEach { (k, c) ->
+                    val active = k == selectedMod
+                    c.root.background = makeRipple(
+                        if (active) Palette.BLUE else Palette.SURFACE_ELEV,
+                        if (active) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
+                        10f, 1
+                    )
+                    c.label.setTextColor(Color.parseColor(if (active) "#FFFFFF" else Palette.TEXT_SECONDARY))
+                }
+            }
+            modChips.add(key to chip)
+            modRow.addView(chip.root)
+        }
+        box.addView(modRow)
+
+        val todayCal = Calendar.getInstance()
+        val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val fmtPacs = SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH)
+        val yestParam = "${fmtPacs.format(yestCal.time)}-${fmtPacs.format(yestCal.time)}"
+        val selPacsDate = fmtPacs.format(selectedCal.time)
+        val selParam = "$selPacsDate-$selPacsDate"
+
+        val dateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val dateChips = mutableListOf<Pair<String, ActionChip>>()
+        listOf("" to "الكل", "today" to "اليوم", yestParam to "أمس", selParam to "تاريخ الحالة").forEachIndexed { idx, (key, label) ->
+            val chip = makeChip(
+                label,
+                if (key == selectedDate) Palette.TEAL else Palette.SURFACE_ELEV,
+                if (key == selectedDate) Palette.TEAL_SOFT_BORDER else Palette.BORDER,
+                if (key == selectedDate) "#FFFFFF" else Palette.TEXT_SECONDARY,
+                null, 12, 10.5f, 4, 7, 10f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 3) marginEnd = dp(4)
+                }
+            }
+            chip.root.setOnClickListener {
+                selectedDate = key
+                dateChips.forEach { (k, c) ->
+                    val active = k == selectedDate
+                    c.root.background = makeRipple(
+                        if (active) Palette.TEAL else Palette.SURFACE_ELEV,
+                        if (active) Palette.TEAL_SOFT_BORDER else Palette.BORDER,
+                        10f, 1
+                    )
+                    c.label.setTextColor(Color.parseColor(if (active) "#FFFFFF" else Palette.TEXT_SECONDARY))
+                }
+            }
+            dateChips.add(key to chip)
+            dateRow.addView(chip.root)
+        }
+        box.addView(dateRow)
+
+        fun buildSearchUrl(): Pair<String, String> {
+            val idVal = etId.text.toString().trim()
+            val nameRaw = etName.text.toString().trim()
+            val nameEn = transliterateArabicNameToEnglish(nameRaw)
+            val params = mutableListOf<String>()
+            if (idVal.isNotEmpty()) params.add("patientid=${Uri.encode(idVal)}")
+            if (nameEn.isNotEmpty()) {
+                val words = nameEn.split(" ").filter { it.isNotBlank() }
+                val pattern = if (words.isNotEmpty()) words.joinToString("*", prefix = "*", postfix = "*") else nameEn
+                params.add("patientname=${Uri.encode(pattern)}")
+            }
+            if (selectedDate.isNotEmpty()) params.add("studydate=$selectedDate")
+            if (selectedMod.isNotEmpty()) params.add("modality=$selectedMod")
+            val query = if (params.isEmpty()) "studydate=today" else params.joinToString("&")
+            val title = if (idVal.isNotEmpty()) "PACS — $idVal" else if (nameEn.isNotEmpty()) "PACS — $nameEn" else "PACS List"
+            return "https://pacs.omegascaneg.com/viewer/#/list?$query" to title
+        }
+
+        box.addView(makeSheetOptionRow(
+            "بحث في قائمة PACS (List)",
+            "ينفذ البحث بالكود / الاسم المترجم + الجهاز + التاريخ",
+            iconKind = "search",
+            iconColor = Palette.BLUE_TEXT,
+            trailingText = "بحث",
+            trailingBg = Palette.BLUE,
+            trailingColor = "#FFFFFF"
+        ) {
+            val (url, title) = buildSearchUrl()
+            sheet.dismiss()
+            openPacsUrl(url, title)
+        })
+
+        box.addView(makeSheetOptionRow(
+            "فتح العارض مباشرة بالكود (Viewer)",
+            "يفتح آخر فحوصات المريض فوراً",
+            iconKind = "pacs",
+            iconColor = Palette.GREEN_TEXT
+        ) {
+            val idVal = etId.text.toString().trim()
+            if (idVal.isEmpty()) {
+                Toast.makeText(this, "اكتب كود المريض أولاً", Toast.LENGTH_SHORT).show()
+            } else {
+                sheet.dismiss()
+                openPacsUrl(
+                    "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(idVal)}",
+                    "PACS — $idVal"
+                )
+            }
+        })
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val shareCodeChip = makeChip("مشاركة الكود", Palette.TEAL, null, "#FFFFFF", "link", 12, 11.5f, 8, 9, 12f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        }
+        shareCodeChip.root.setOnClickListener {
+            val idVal = etId.text.toString().trim()
+            val nameRaw = etName.text.toString().trim()
+            val nameEn = transliterateArabicNameToEnglish(nameRaw)
+            val msg = buildString {
+                if (nameRaw.isNotEmpty()) appendLine("المريض: $nameRaw")
+                if (nameEn.isNotEmpty() && nameEn != nameRaw) appendLine("Name: $nameEn")
+                if (idVal.isNotEmpty()) {
+                    appendLine("كود المريض: $idVal")
+                    append("رابط PACS: https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(idVal)}")
+                }
+            }.trim()
+            if (msg.isNotEmpty()) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, msg)
+                }
+                startActivity(Intent.createChooser(shareIntent, "مشاركة كود المريض"))
+            }
+        }
+        val copyCodeChip = makeChip("نسخ الكود", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, "copy", 12, 11.5f, 8, 9, 12f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        copyCodeChip.root.setOnClickListener {
+            val idVal = etId.text.toString().trim()
+            if (idVal.isNotEmpty()) {
+                copyToClipboard("PatientID", idVal)
+                Toast.makeText(this, "تم نسخ الكود: $idVal", Toast.LENGTH_SHORT).show()
+            } else {
+                val nameEn = transliterateArabicNameToEnglish(etName.text.toString().trim())
+                if (nameEn.isNotEmpty()) {
+                    copyToClipboard("PatientNameEn", nameEn)
+                    Toast.makeText(this, "تم نسخ الاسم: $nameEn", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        actionRow.addView(shareCodeChip.root)
+        actionRow.addView(copyCodeChip.root)
+        box.addView(actionRow)
+
+        sheet.show()
     }
 
     private fun transliterateArabicNameToEnglish(input: String): String {
