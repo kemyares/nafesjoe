@@ -2890,10 +2890,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showKemSonicHubSheet() {
-        val (sheet, box) = createBottomSheet(
-            "Kem Sonic — واجهة PACS الكاملة",
-            "كل أدوات البحث السريع، فحوصات اليوم، الأجهزة، ومشاركة الروابط"
-        )
+        val sheet = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar).apply {
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window?.statusBarColor = Color.parseColor(bgHex)
+            window?.navigationBarColor = Color.parseColor(bgHex)
+        }
+        val pageRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = makeAppBackground()
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(surfaceHex, 0f, Palette.BORDER, 1)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val backChip = makeChip("رجوع", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 12, 12f, 12, 7, 12f)
+        backChip.root.setOnClickListener { sheet.dismiss() }
+        header.addView(backChip.root)
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+            addView(TextView(this@MainActivity).apply {
+                text = "Kem Sonic — قائمة PACS"
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "بحث سريع • فحوصات اليوم والأجهزة • شير بالخلفية"
+                setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                textSize = 11.5f
+            })
+        })
+        pageRoot.addView(header)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(24))
+        }
+        scroll.addView(box)
+        pageRoot.addView(scroll)
+        sheet.setContentView(pageRoot)
 
         val todayParam = "today"
         val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
@@ -2909,7 +2952,6 @@ class MainActivity : AppCompatActivity() {
             trailingBg = Palette.BLUE_SOFT_BG,
             trailingColor = Palette.BLUE_TEXT
         ) {
-            sheet.dismiss()
             showCustomPacsSearchSheet()
         })
 
@@ -2919,7 +2961,6 @@ class MainActivity : AppCompatActivity() {
             iconKind = "calendar",
             iconColor = Palette.TEAL_TEXT
         ) {
-            sheet.dismiss()
             openPacsUrl("https://pacs.omegascaneg.com/viewer/#/list?studydate=$todayParam", "PACS — اليوم")
         })
 
@@ -2933,14 +2974,13 @@ class MainActivity : AppCompatActivity() {
         listOf("CT اليوم" to "ct", "MR اليوم" to "mr", "CR اليوم" to "cr", "DX اليوم" to "dx").forEachIndexed { idx, (label, mod) ->
             val chip = makeChip(
                 label, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.BLUE_TEXT,
-                null, 12, 11f, 4, 8, 12f
+                null, 12, 11f, 4, 9, 12f
             ).apply {
                 root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx < 3) marginEnd = dp(5)
                 }
             }
             chip.root.setOnClickListener {
-                sheet.dismiss()
                 openPacsUrl(
                     "https://pacs.omegascaneg.com/viewer/#/list?studydate=$todayParam&modality=$mod",
                     "PACS — $label"
@@ -2956,7 +2996,6 @@ class MainActivity : AppCompatActivity() {
             iconKind = "calendar",
             iconColor = Palette.AMBER_TEXT
         ) {
-            sheet.dismiss()
             openPacsUrl("https://pacs.omegascaneg.com/viewer/#/list?studydate=$yestParam", "PACS — أمس")
         })
 
@@ -2966,7 +3005,6 @@ class MainActivity : AppCompatActivity() {
             iconKind = "refresh",
             iconColor = Palette.GREEN_TEXT
         ) {
-            sheet.dismiss()
             ProTools.showServerStatusSheet(this, uiScope)
         })
 
@@ -3161,11 +3199,11 @@ class MainActivity : AppCompatActivity() {
         })
 
         box.addView(makeSheetOptionRow(
-            "شير من PACS تلقائي (مثل Kem Sonic)",
-            "يفتح SonicDICOM ويضغط Share ويستخرج رابط الـ Viewer تلقائياً",
+            "شير من PACS بالخلفية (مثل Kem Sonic)",
+            "ينشئ رابط الـ Viewer Share في الخلفية وينسخه ويشاركه تلقائياً",
             iconKind = "link",
             iconColor = Palette.GREEN_TEXT,
-            trailingText = "تلقائي",
+            trailingText = "خلفية",
             trailingBg = Palette.GREEN_SOFT_BG,
             trailingColor = Palette.GREEN_TEXT
         ) {
@@ -3176,13 +3214,9 @@ class MainActivity : AppCompatActivity() {
             } else {
                 searchUrl
             }
+            val title = if (idVal.isNotEmpty()) "شير PACS — $idVal" else "شير $searchTitle"
             sheet.dismiss()
-            val intent = Intent(this, ShareWebViewActivity::class.java).apply {
-                putExtra("url", targetUrl)
-                putExtra("title", if (idVal.isNotEmpty()) "شير PACS — $idVal" else "شير $searchTitle")
-                putExtra("auto_share", true)
-            }
-            startActivity(intent)
+            runBackgroundPacsShare(targetUrl, title)
         })
 
         box.addView(makeSheetOptionRow(
@@ -3274,6 +3308,113 @@ class MainActivity : AppCompatActivity() {
         box.addView(actionRow)
 
         sheet.show()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun runBackgroundPacsShare(targetUrl: String, title: String) {
+        Toast.makeText(this, "جارٍ إنشاء رابط الشير من PACS بالخلفية...", Toast.LENGTH_SHORT).show()
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val hiddenWeb = WebView(this).apply {
+            visibility = View.INVISIBLE
+            layoutParams = FrameLayout.LayoutParams(1, 1)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        }
+
+        fun cleanup() {
+            runOnUiThread {
+                try {
+                    rootLayout.removeView(hiddenWeb)
+                    hiddenWeb.stopLoading()
+                    hiddenWeb.destroy()
+                } catch (_: Exception) {}
+            }
+        }
+
+        val timeoutRunnable = Runnable {
+            if (done.compareAndSet(false, true)) {
+                cleanup()
+                Toast.makeText(this, "جارٍ فتح شاشة الشير يدوياً...", Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this, ShareWebViewActivity::class.java).apply {
+                    putExtra("url", targetUrl)
+                    putExtra("title", title)
+                    putExtra("auto_share", true)
+                })
+            }
+        }
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        mainHandler.postDelayed(timeoutRunnable, 22_000L)
+
+        hiddenWeb.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun onShareUrl(url: String) {
+                if (url.isBlank() || !done.compareAndSet(false, true)) return
+                mainHandler.removeCallbacks(timeoutRunnable)
+                runOnUiThread {
+                    cleanup()
+                    prefs.edit().putString("last_pacs_share_link", url).apply()
+                    copyToClipboard("PACSShareLink", url)
+                    Toast.makeText(this@MainActivity, "تم استخراج رابط الشير من PACS ونسخه", Toast.LENGTH_SHORT).show()
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "$title\n$url")
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "مشاركة رابط الفحص"))
+                }
+            }
+        }, "BgShareBridge")
+
+        val bgJs = """
+            (function(){
+              if(window.__bgShareStarted) return;
+              window.__bgShareStarted = true;
+              const PACS_HOST = 'pacs.omegascaneg.com';
+              function vis(el){ if(!el) return false; const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'; }
+              function clickEl(el){ if(!el) return; ['mousedown','mouseup','click'].forEach(t=>el.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window}))); }
+              function findUrl(){
+                const rx=/https?:\/\/[^\s<>]+/g;
+                for(const i of document.querySelectorAll('input,textarea')){
+                  if(vis(i)&&i.value&&i.value.toLowerCase().includes(PACS_HOST)&&i.value.toLowerCase().includes('viewer')&&!i.value.includes('#/list')) return i.value.trim();
+                }
+                const txt=(document.body&&document.body.innerText)||'';
+                const m=txt.match(rx)||[];
+                return m.find(u=>u.toLowerCase().includes(PACS_HOST)&&u.toLowerCase().includes('viewer')&&!u.includes('#/list'))||null;
+              }
+              function findShareBtn(){
+                const all=Array.from(document.querySelectorAll('button,a,div,span,i,li'));
+                let b=all.find(el=>vis(el)&&el.innerText&&el.innerText.trim()==='Share'&&el.children.length===0);
+                if(b) return b;
+                b=all.find(el=>{
+                  if(!vis(el)) return false;
+                  const a=[el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('ng-click'),el.className||'',el.id].join(' ').toLowerCase();
+                  return a.includes('share')&&!a.includes('unshare');
+                });
+                return b?(b.closest('button,a,li')||b):null;
+              }
+              let clicked=false;
+              let tries=0;
+              const timer=setInterval(()=>{
+                tries++;
+                const u=findUrl();
+                if(u){ clearInterval(timer); try{ BgShareBridge.onShareUrl(u); }catch(e){} return; }
+                if(!clicked){
+                  const btn=findShareBtn();
+                  if(btn){ clicked=true; clickEl(btn); }
+                }
+                if(tries>35){ clearInterval(timer); }
+              }, 500);
+            })();
+        """.trimIndent()
+
+        hiddenWeb.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (!done.get()) view?.evaluateJavascript(bgJs, null)
+            }
+        }
+        rootLayout.addView(hiddenWeb)
+        hiddenWeb.loadUrl(targetUrl)
     }
 
     private fun transliterateArabicNameToEnglish(input: String): String {
