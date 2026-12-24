@@ -138,6 +138,8 @@ class MainActivity : AppCompatActivity() {
             "AMOLED" -> "AMOLED"
             "EMERALD" -> "زمردي"
             "OCEAN" -> "محيطي"
+            "VIOLET" -> "بنفسجي"
+            "AMBER" -> "كهرماني"
             else -> "ليلي"
         }
 
@@ -147,6 +149,8 @@ class MainActivity : AppCompatActivity() {
             "AMOLED" -> Palette.BG_AMOLED
             "EMERALD" -> "#071412"
             "OCEAN" -> "#06111F"
+            "VIOLET" -> "#0D0917"
+            "AMBER" -> "#140F06"
             else -> Palette.BG_DARK
         }
 
@@ -156,6 +160,8 @@ class MainActivity : AppCompatActivity() {
             "AMOLED" -> Palette.SURFACE_AMOLED
             "EMERALD" -> "#0F221F"
             "OCEAN" -> "#0D1E33"
+            "VIOLET" -> "#19122B"
+            "AMBER" -> "#221A0C"
             else -> Palette.SURFACE_DARK
         }
 
@@ -1654,7 +1660,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
-            "ثيم ومظهر التطبيق", "اختر من بين 5 ثيمات (زجاجي Glass / ليلي / AMOLED / زمردي / محيطي)", iconKind = "gear",
+            "ثيم ومظهر التطبيق", "اختر من بين 7 ثيمات احترافية", iconKind = "gear",
             iconColor = Palette.PURPLE_TEXT,
             trailingText = currentThemeLabel,
             trailingBg = Palette.PURPLE_SOFT_BG,
@@ -1673,13 +1679,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showThemePickerSheet() {
-        val (dialog, container) = createBottomSheet("ثيم ومظهر التطبيق", "يتغير اللون فوراً ويُحفظ تلقائياً")
+        val (dialog, container) = createBottomSheet("ثيم ومظهر التطبيق", "7 ثيمات — يتغير اللون فوراً ويُحفظ تلقائياً")
         val themes = listOf(
-            Triple("GLASS", "الزجاجي الشفاف (Liquid Glass)", "تأثير شفافية وإطارات لامعة مستوحى من Apple و Oppo"),
+            Triple("GLASS", "الزجاجي الأسود (Liquid Glass)", "تأثير شفافية وإطارات لامعة مستوحى من Apple و Oppo"),
             Triple("MIDNIGHT", "الليلي الكحلي (Midnight Slate)", "ثيم طبي هادئ وعصري #0A0F18"),
             Triple("AMOLED", "أسود صافي (AMOLED Black)", "خلفية #000000 مريحة لغرف التحكم المظلمة"),
             Triple("EMERALD", "الزمردي الداكن (Emerald Night)", "أخضر داكن مريح للعين #071412"),
-            Triple("OCEAN", "المحيطي العميق (Deep Ocean)", "أزرق عميق عالي التباين #06111F")
+            Triple("OCEAN", "المحيطي العميق (Deep Ocean)", "أزرق عميق عالي التباين #06111F"),
+            Triple("VIOLET", "البنفسجي الملكي (Royal Violet)", "بنفسجي ليلي فخم #0D0917"),
+            Triple("AMBER", "الكهرماني الدافئ (Warm Amber)", "مريح للقراءة الليلية #140F06")
         )
         themes.forEach { (key, title, desc) ->
             val selected = currentThemeKey == key
@@ -1692,8 +1700,10 @@ class MainActivity : AppCompatActivity() {
                     "GLASS" -> Palette.TEAL_TEXT
                     "EMERALD" -> Palette.GREEN_TEXT
                     "OCEAN" -> Palette.BLUE_TEXT
+                    "VIOLET" -> Palette.PURPLE_TEXT
+                    "AMBER" -> Palette.AMBER_TEXT
                     "AMOLED" -> Palette.TEXT_PRIMARY
-                    else -> Palette.PURPLE_TEXT
+                    else -> Palette.BLUE_TEXT
                 }
             ) {
                 prefs.edit()
@@ -3071,7 +3081,199 @@ class MainActivity : AppCompatActivity() {
             showKemSonicHubSheet()
         })
 
+        // --- سجل روابط الشير (Kem Sonic History) ---
+        val historyList = getPacsShareHistory()
+        val histHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12); bottomMargin = dp(8) }
+        }
+        histHeader.addView(TextView(this).apply {
+            text = "سجل روابط الشير (${historyList.size})"
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (historyList.isNotEmpty()) {
+            val clearBtn = makeChip("مسح الكل", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 8, 4, 10f)
+            clearBtn.root.setOnClickListener {
+                prefs.edit().remove("pacs_share_history_json").apply()
+                sheet.dismiss()
+                showKemSonicHubSheet()
+            }
+            histHeader.addView(clearBtn.root)
+        }
+        box.addView(histHeader)
+
+        if (historyList.isEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "لا توجد روابط شير محفوظة بعد — استخدم «شير PACS بالخلفية» لحفظها هنا تلقائياً"
+                setTextColor(Color.parseColor(Palette.TEXT_MUTED))
+                textSize = 12f
+                background = roundedBg(Palette.SURFACE_ALT, 12f, Palette.BORDER, 1)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            })
+        } else {
+            historyList.forEachIndexed { idx, (itemTitle, itemUrl, itemTime) ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = roundedBg(Palette.SURFACE_ALT, 14f, Palette.BORDER, 1)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                }
+                card.addView(TextView(this).apply {
+                    text = itemTitle.ifBlank { "رابط PACS" }
+                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(TextView(this).apply {
+                    text = if (itemTime.isNotBlank()) "$itemTime • $itemUrl" else itemUrl
+                    setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                    setPadding(0, dp(2), 0, dp(8))
+                })
+                val btnRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+                val bOpen = makeChip("فتح", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+                }
+                bOpen.root.setOnClickListener { sheet.dismiss(); openPacsUrl(itemUrl, itemTitle) }
+
+                val bCopy = makeChip("نسخ", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 11, 10.5f, 4, 6, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+                }
+                bCopy.root.setOnClickListener {
+                    copyToClipboard("PACSShareLink", itemUrl)
+                    Toast.makeText(this@MainActivity, "تم نسخ الرابط", Toast.LENGTH_SHORT).show()
+                }
+
+                val bWa = makeChip("واتساب", Palette.TEAL_SOFT_BG, Palette.TEAL_SOFT_BORDER, Palette.TEAL_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = dp(4) }
+                }
+                bWa.root.setOnClickListener { sendViaWhatsApp("$itemTitle\n$itemUrl") }
+
+                val bQr = makeChip("QR", Palette.PURPLE_SOFT_BG, Palette.PURPLE_SOFT_BORDER, Palette.PURPLE_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply { marginEnd = dp(4) }
+                }
+                bQr.root.setOnClickListener { showSimpleQrDialog(itemTitle.ifBlank { "رابط PACS" }, itemUrl) }
+
+                val bDel = makeChip("حذف", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
+                }
+                bDel.root.setOnClickListener {
+                    removePacsShareHistoryAt(idx)
+                    sheet.dismiss()
+                    showKemSonicHubSheet()
+                }
+
+                btnRow.addView(bOpen.root)
+                btnRow.addView(bCopy.root)
+                btnRow.addView(bWa.root)
+                btnRow.addView(bQr.root)
+                btnRow.addView(bDel.root)
+                card.addView(btnRow)
+                box.addView(card)
+            }
+        }
+
         sheet.show()
+    }
+
+    private fun savePacsShareHistory(title: String, url: String) {
+        try {
+            val raw = prefs.getString("pacs_share_history_json", "[]") ?: "[]"
+            val arr = org.json.JSONArray(raw)
+            val newArr = org.json.JSONArray()
+            val timeStr = SimpleDateFormat("dd/MM HH:mm", Locale.ENGLISH).format(Calendar.getInstance().time)
+            newArr.put(org.json.JSONObject().apply {
+                put("title", title)
+                put("url", url)
+                put("time", timeStr)
+            })
+            var count = 1
+            for (i in 0 until arr.length()) {
+                if (count >= 25) break
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("url") == url) continue
+                newArr.put(obj)
+                count++
+            }
+            prefs.edit().putString("pacs_share_history_json", newArr.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun getPacsShareHistory(): List<Triple<String, String, String>> {
+        val list = mutableListOf<Triple<String, String, String>>()
+        try {
+            val raw = prefs.getString("pacs_share_history_json", "[]") ?: "[]"
+            val arr = org.json.JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val u = obj.optString("url", "")
+                if (u.isNotBlank()) list.add(Triple(obj.optString("title", "رابط PACS"), u, obj.optString("time", "")))
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    private fun removePacsShareHistoryAt(index: Int) {
+        try {
+            val raw = prefs.getString("pacs_share_history_json", "[]") ?: "[]"
+            val arr = org.json.JSONArray(raw)
+            val newArr = org.json.JSONArray()
+            for (i in 0 until arr.length()) {
+                if (i != index) arr.optJSONObject(i)?.let { newArr.put(it) }
+            }
+            prefs.edit().putString("pacs_share_history_json", newArr.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun showSimpleQrDialog(title: String, link: String) {
+        try {
+            val size = dp(240)
+            val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, size, size)
+            val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.RGB_565)
+            for (x in 0 until size) {
+                for (y in 0 until size) {
+                    bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+                }
+            }
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(20), dp(16), dp(20), dp(16))
+                addView(ImageView(this@MainActivity).apply {
+                    setImageBitmap(bmp)
+                    layoutParams = LinearLayout.LayoutParams(size, size)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(10), 0, 0)
+                })
+            }
+            android.app.AlertDialog.Builder(this)
+                .setView(wrap)
+                .setPositiveButton("إغلاق", null)
+                .show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر إنشاء رمز QR", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showCustomPacsSearchSheet(
@@ -3405,6 +3607,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     cleanup()
                     prefs.edit().putString("last_pacs_share_link", url).apply()
+                    savePacsShareHistory(title, url)
                     copyToClipboard("PACSShareLink", url)
                     Toast.makeText(this@MainActivity, "تم استخراج رابط الشير من PACS ونسخه", Toast.LENGTH_SHORT).show()
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
