@@ -2629,11 +2629,47 @@ class MainActivity : AppCompatActivity() {
                     val todayStr = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH).format(Calendar.getInstance().time)
                     val isToday = selectedDateStr() == todayStr
 
+                    val engFull = transliterateArabicNameToEnglish(first.patientName)
+                    val engWords = engFull.split(" ").filter { it.isNotBlank() }
+                    val engShort = engWords.take(2).joinToString(" ").ifBlank { engFull }
+                    val engWildcardFull = if (engWords.isNotEmpty()) engWords.joinToString("*", prefix = "*", postfix = "*") else engFull
+                    val engWildcardShort = if (engWords.isNotEmpty()) engWords.take(2).joinToString("*", prefix = "*", postfix = "*") else engShort
+
                     pBox.addView(makeSheetOptionRow(
-                        "بحث باسم المريض (Contains)",
-                        "يفتح قائمة البحث في PACS بالاسم حتى لو الكود مختلف",
+                        "بحث بالاسم بالإنجليزي (Kem Sonic)",
+                        "الاسم المترجم: $engFull",
                         iconKind = "search",
                         iconColor = Palette.BLUE_TEXT
+                    ) {
+                        pSheet.dismiss()
+                        copyToClipboard("PatientNameEn", engFull)
+                        openPacsUrl(
+                            "https://pacs.omegascaneg.com/viewer/#/list?patientname=${Uri.encode(engWildcardFull)}",
+                            "PACS — $engFull"
+                        )
+                    })
+
+                    if (engWords.size > 2) {
+                        pBox.addView(makeSheetOptionRow(
+                            "بحث بأول اسمين فقط (أوسع)",
+                            "بحث سريع: $engShort",
+                            iconKind = "search",
+                            iconColor = Palette.TEAL_TEXT
+                        ) {
+                            pSheet.dismiss()
+                            copyToClipboard("PatientNameEn", engShort)
+                            openPacsUrl(
+                                "https://pacs.omegascaneg.com/viewer/#/list?patientname=${Uri.encode(engWildcardShort)}",
+                                "PACS — $engShort"
+                            )
+                        })
+                    }
+
+                    pBox.addView(makeSheetOptionRow(
+                        "بحث بالاسم العربي الأصلي",
+                        first.patientName,
+                        iconKind = "search",
+                        iconColor = Palette.TEXT_SECONDARY
                     ) {
                         pSheet.dismiss()
                         copyToClipboard("PatientName", first.patientName)
@@ -2776,5 +2812,134 @@ class MainActivity : AppCompatActivity() {
             }
             casesContainer.addView(cardOuter)
         }
+    }
+
+    private fun transliterateArabicNameToEnglish(input: String): String {
+        val cleaned = input
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleaned.isEmpty()) return ""
+
+        val commonNames = mapOf(
+            "محمد" to "Mohamed",
+            "أحمد" to "Ahmed",
+            "احمد" to "Ahmed",
+            "محمود" to "Mahmoud",
+            "إبراهيم" to "Ibrahim",
+            "ابراهيم" to "Ibrahim",
+            "علي" to "Ali",
+            "على" to "Ali",
+            "حسن" to "Hassan",
+            "حسين" to "Hussein",
+            "يوسف" to "Youssef",
+            "عمر" to "Omar",
+            "خالد" to "Khaled",
+            "مصطفى" to "Mostafa",
+            "مصطفي" to "Mostafa",
+            "طارق" to "Tarek",
+            "وليد" to "Walid",
+            "كريم" to "Karim",
+            "رامي" to "Ramy",
+            "تامر" to "Tamer",
+            "سعيد" to "Said",
+            "سيد" to "Sayed",
+            "السيد" to "Elsayed",
+            "جمال" to "Gamal",
+            "كمال" to "Kamal",
+            "صلاح" to "Salah",
+            "سمير" to "Samir",
+            "نبيل" to "Nabil",
+            "عادل" to "Adel",
+            "أيمن" to "Ayman",
+            "ايمن" to "Ayman",
+            "هشام" to "Hesham",
+            "شريف" to "Sherif",
+            "عمرو" to "Amr",
+            "سامح" to "Sameh",
+            "ماجد" to "Maged",
+            "مجدي" to "Magdy",
+            "مجدى" to "Magdy",
+            "أشرف" to "Ashraf",
+            "اشرف" to "Ashraf",
+            "ياسر" to "Yasser",
+            "إيهاب" to "Ehab",
+            "ايهاب" to "Ehab",
+            "عصام" to "Essam",
+            "عبدالله" to "Abdallah",
+            "عبدالرحمن" to "Abdelrahman",
+            "عبدالعزيز" to "Abdelaziz",
+            "عبدالحميد" to "Abdelhamid",
+            "عبدالفتاح" to "Abdelfattah",
+            "عبدالسلام" to "Abdelsalam",
+            "عبدالكريم" to "Abdelkarim",
+            "عبدالناصر" to "Abdelnasser",
+            "عبدالمنعم" to "Abdelmoneim",
+            "فاطمة" to "Fatma",
+            "فاطمه" to "Fatma",
+            "عائشة" to "Aisha",
+            "عائشه" to "Aisha",
+            "مريم" to "Mariam",
+            "سارة" to "Sara",
+            "ساره" to "Sara",
+            "نور" to "Nour",
+            "منى" to "Mona",
+            "مني" to "Mona",
+            "هبة" to "Heba",
+            "هبه" to "Heba",
+            "دينا" to "Dina",
+            "رنا" to "Rana",
+            "نهى" to "Noha",
+            "أمل" to "Amal",
+            "امل" to "Amal",
+            "أميرة" to "Amira",
+            "اميرة" to "Amira",
+            "هدى" to "Hoda",
+            "ايمان" to "Eman",
+            "إيمان" to "Eman",
+            "زينب" to "Zeinab",
+            "سلمى" to "Salma",
+            "ياسمين" to "Yasmin",
+            "شيماء" to "Shaimaa",
+            "عبير" to "Abeer",
+            "حنان" to "Hanan",
+            "رانيا" to "Rania",
+            "سحر" to "Sahar",
+            "هند" to "Hend",
+            "ندى" to "Nada"
+        )
+
+        val charMap = mapOf(
+            'ا' to "a", 'أ' to "a", 'إ' to "e", 'آ' to "a", 'ى' to "a",
+            'ب' to "b", 'ت' to "t", 'ث' to "th", 'ج' to "g", 'ح' to "h",
+            'خ' to "kh", 'د' to "d", 'ذ' to "z", 'ر' to "r", 'ز' to "z",
+            'س' to "s", 'ش' to "sh", 'ص' to "s", 'ض' to "d", 'ط' to "t",
+            'ظ' to "z", 'ع' to "a", 'غ' to "gh", 'ف' to "f", 'ق' to "k",
+            'ك' to "k", 'ل' to "l", 'م' to "m", 'ن' to "n", 'ه' to "h",
+            'ة' to "a", 'و' to "o", 'ؤ' to "o", 'ي' to "y", 'ئ' to "e",
+            'ء' to ""
+        )
+
+        val tokens = cleaned.split(" ")
+        val merged = mutableListOf<String>()
+        var i = 0
+        while (i < tokens.size) {
+            val t = tokens[i]
+            if (t == "عبد" && i + 1 < tokens.size) {
+                merged.add("عبد${tokens[i + 1]}")
+                i += 2
+            } else {
+                merged.add(t)
+                i += 1
+            }
+        }
+
+        return merged.joinToString(" ") { word ->
+            commonNames[word] ?: buildString {
+                for (ch in word) {
+                    append(charMap[ch] ?: ch.toString())
+                }
+            }.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString() }
+        }.replace(Regex("\\s+"), " ").trim()
     }
 }
