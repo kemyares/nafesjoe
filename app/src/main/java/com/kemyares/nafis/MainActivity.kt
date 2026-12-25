@@ -3758,70 +3758,168 @@ class MainActivity : AppCompatActivity() {
 
         val bgJs = """
             (function(){
-              if(window.__bgShareStarted) return;
-              window.__bgShareStarted = true;
+              if(window.__bgShareRunning) return;
+              window.__bgShareRunning = true;
               const PACS_HOST = 'pacs.omegascaneg.com';
-              function vis(el){ if(!el) return false; const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'; }
-              function clickEl(el){ if(!el) return; ['mousedown','mouseup','click'].forEach(t=>el.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window}))); }
+              const sleep = (ms) => new Promise(r => setTimeout(r, ms));
               function step(m,p){ try{ BgShareBridge.onStep(m,p); }catch(e){} }
-              function findUrl(){
-                const rx=/https?:\/\/[^\s<>]+/g;
-                for(const i of document.querySelectorAll('input,textarea')){
-                  if(vis(i)&&i.value&&i.value.toLowerCase().includes(PACS_HOST)&&i.value.toLowerCase().includes('viewer')&&!i.value.includes('#/list')) return i.value.trim();
-                }
-                const txt=(document.body&&document.body.innerText)||'';
-                const m=txt.match(rx)||[];
-                return m.find(u=>u.toLowerCase().includes(PACS_HOST)&&u.toLowerCase().includes('viewer')&&!u.includes('#/list'))||null;
+              function isVisible(el){
+                if(!el) return false;
+                const r = el.getBoundingClientRect();
+                const s = window.getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
               }
-              function findToolbarShare(){
-                const all=Array.from(document.querySelectorAll('button,a,div,span,i,li'));
-                let b=all.find(el=>vis(el)&&el.getBoundingClientRect().top<300&&(el.getAttribute('title')||'').toLowerCase().includes('share'));
-                if(b) return b.closest('button,a,li')||b;
-                b=all.find(el=>{
-                  if(!vis(el)) return false;
-                  const r=el.getBoundingClientRect();
-                  if(r.top>300) return false;
-                  const a=[el.getAttribute('aria-label'),el.getAttribute('ng-click'),el.className||'',el.id].join(' ').toLowerCase();
-                  return a.includes('share')&&!a.includes('unshare');
+              function realClick(el){
+                if(!el) return;
+                ['mousedown','mouseup','click'].forEach(t => {
+                  el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
                 });
-                return b?(b.closest('button,a,li')||b):null;
               }
-              function findModalShareBtn(){
-                const btns=Array.from(document.querySelectorAll('button')).filter(b=>vis(b)&&(b.innerText||'').trim()==='Share');
-                if(btns.length>0) return btns[btns.length-1];
-                return null;
+              function isValidViewerUrl(url){
+                if(!url || url.length < 25) return false;
+                const lower = url.toLowerCase();
+                const hostOk = lower.includes(PACS_HOST) || lower.includes(window.location.host.toLowerCase());
+                return hostOk && lower.includes('viewer') && !lower.includes('#/list');
               }
-              let step1=false, step2=false, tries=0;
-              step('⏳ جارٍ البحث عن زر Share...', 25);
-              const timer=setInterval(()=>{
-                tries++;
-                const u=findUrl();
-                if(u){
-                  clearInterval(timer);
-                  step('✅ تم استخراج رابط الشير!', 100);
-                  try{ BgShareBridge.onShareUrl(u); }catch(e){}
-                  return;
-                }
-                const modalShare=findModalShareBtn();
-                if(modalShare && !step2){
-                  step2=true;
-                  step('🔗 تم فتح نافذة Share — جارٍ إنشاء الرابط...', 65);
-                  clickEl(modalShare);
-                  return;
-                }
-                if(!step1){
-                  const tb=findToolbarShare();
-                  if(tb){
-                    step1=true;
-                    step('🖱️ تم الضغط على Share — جارٍ فتح النافذة...', 45);
-                    clickEl(tb);
+              function findViewerUrl(){
+                const regex = new RegExp('https?://[^\\s<>]+', 'g');
+                const rows = Array.from(document.querySelectorAll('tr, div, li')).filter(el => isVisible(el) && el.innerText && el.innerText.includes('Viewer'));
+                for(const row of rows){
+                  const txt = row.innerText;
+                  if(!txt.includes('List\n') && !txt.includes('Report')){
+                    const matches = txt.match(regex) || [];
+                    const v = matches.find(u => isValidViewerUrl(u));
+                    if(v) return v.trim();
                   }
                 }
-                if(step2 && tries%6===0){
-                  step('⏳ جارٍ انتظار استجابة SonicDICOM...', Math.min(95, 65 + Math.floor(tries/2)));
+                const inputs = Array.from(document.querySelectorAll('input, textarea')).filter(i => isVisible(i) && i.value && i.value.startsWith('http')).sort((a,b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+                const vIn = inputs.find(i => isValidViewerUrl(i.value));
+                if(vIn) return vIn.value.trim();
+                if(inputs.length >= 2 && inputs[1].value.includes(PACS_HOST)) return inputs[1].value.trim();
+                return null;
+              }
+              function findShareButton(){
+                const all = Array.from(document.querySelectorAll('button, a, div, span, i, li'));
+                let btn = all.find(el => isVisible(el) && el.innerText && el.innerText.trim() === 'Share' && el.children.length === 0);
+                if(btn) return btn;
+                btn = all.find(el => {
+                  if(!isVisible(el)) return false;
+                  const r = el.getBoundingClientRect();
+                  if(r.top > 350 || r.width > 120 || r.height > 120) return false;
+                  const attrs = [
+                    el.getAttribute('title'), el.getAttribute('aria-label'), el.getAttribute('data-original-title'),
+                    el.getAttribute('ng-click'), el.getAttribute('uib-tooltip'), el.getAttribute('tooltip'),
+                    typeof el.className === 'string' ? el.className : '', el.id
+                  ].join(' ').toLowerCase();
+                  return attrs.includes('share') && !attrs.includes('unshare');
+                });
+                if(btn) return btn.closest('button, a, li') || btn;
+                const icons = Array.from(document.querySelectorAll('button, a, i, span, svg')).filter(el => {
+                  if(!isVisible(el)) return false;
+                  const r = el.getBoundingClientRect();
+                  return r.top > 40 && r.top < 260 && r.width >= 16 && r.width <= 60 && r.height >= 16 && r.height <= 60 && (el.innerText || '').trim() === '';
+                });
+                const unique = [];
+                for(const el of icons){
+                  const r = el.getBoundingClientRect();
+                  if(!unique.some(u => Math.abs(u.r.left - r.left) < 12 && Math.abs(u.r.top - r.top) < 12)) unique.push({ el, r });
                 }
-                if(tries>110){ clearInterval(timer); }
-              }, 500);
+                unique.sort((a,b) => Math.abs(a.r.top - b.r.top) > 15 ? a.r.top - b.r.top : a.r.left - b.r.left);
+                if(unique.length >= 7){
+                  const target = unique[6].el;
+                  return target.closest('button, a, li') || target;
+                }
+                return null;
+              }
+              function selectFirstStudyRow(){
+                const trs = Array.from(document.querySelectorAll('tbody tr, table tr')).filter(tr => {
+                  if(!isVisible(tr)) return false;
+                  const tds = tr.querySelectorAll('td');
+                  return tds.length >= 3 && (tr.innerText || '').trim().length > 5;
+                });
+                if(trs.length > 0){
+                  const firstRow = trs[0];
+                  const cb = firstRow.querySelector('input[type=checkbox]');
+                  if(cb && !cb.checked) realClick(cb);
+                  const firstTd = firstRow.querySelector('td');
+                  realClick(firstTd || firstRow);
+                  realClick(firstRow);
+                  return true;
+                }
+                return false;
+              }
+              async function run(){
+                try {
+                  step('⏳ جارٍ تحميل الفحوصات وتحديد أول فحص تلقائياً...', 20);
+                  for(let i = 0; i < 35; i++){
+                    const passInput = document.querySelector('input[type=password]');
+                    if(passInput && isVisible(passInput)){
+                      step('🔐 يرجى تسجيل الدخول — اضغط «عرض الخلفية»', 25);
+                      return;
+                    }
+                    const bodyText = document.body ? document.body.innerText : '';
+                    if(bodyText.includes('Share Study/Patient') || bodyText.includes('Information of Share')) break;
+                    if(selectFirstStudyRow()){ await sleep(500); break; }
+                    await sleep(400);
+                  }
+                  const bodyNow = document.body ? document.body.innerText : '';
+                  if(!bodyNow.includes('Share Study/Patient') && !bodyNow.includes('Information of Share')){
+                    step('🖱️ جارٍ الضغط على أيقونة Share...', 40);
+                    let shareBtn = null;
+                    for(let i = 0; i < 15; i++){
+                      shareBtn = findShareButton();
+                      if(shareBtn) break;
+                      await sleep(300);
+                    }
+                    if(!shareBtn){
+                      step('⚠️ لم يُعثر على زر Share — اضغط «عرض الخلفية»', 45);
+                      return;
+                    }
+                    realClick(shareBtn);
+                    for(let i = 0; i < 25; i++){
+                      await sleep(250);
+                      if(document.body.innerText.includes('Share Study/Patient')) break;
+                    }
+                  }
+                  if(document.body.innerText.includes('Share Study/Patient')){
+                    step('⚙️ جارٍ تحديد Guest و 90 days...', 60);
+                    const guest = Array.from(document.querySelectorAll('label, span, div')).find(el => isVisible(el) && el.innerText && el.innerText.trim() === 'Guest');
+                    if(guest){
+                      realClick(guest);
+                      const radio = guest.querySelector('input[type=radio]') || guest.previousElementSibling;
+                      if(radio) realClick(radio);
+                    }
+                    await sleep(200);
+                    const days = Array.from(document.querySelectorAll('button, span, div, label')).find(el => isVisible(el) && el.innerText && el.innerText.trim() === '90 days');
+                    if(days) realClick(days);
+                    await sleep(200);
+                    const confirms = Array.from(document.querySelectorAll('button')).filter(el => isVisible(el) && el.innerText && el.innerText.trim() === 'Share').sort((a,b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top);
+                    if(confirms.length > 0){
+                      step('🔗 جارٍ إنشاء رابط المشاركة...', 75);
+                      realClick(confirms[0]);
+                    }
+                  }
+                  let found = null;
+                  for(let attempt = 0; attempt < 60; attempt++){
+                    await sleep(250);
+                    if(!document.body.innerText.includes('Information of Share')) continue;
+                    found = findViewerUrl();
+                    if(found) break;
+                    if(attempt % 6 === 0) step('⏳ جارٍ استخراج رابط الـ Viewer...', Math.min(95, 75 + Math.floor(attempt / 3)));
+                  }
+                  if(found){
+                    step('✅ تم استخراج رابط الشير بنجاح!', 100);
+                    try{ BgShareBridge.onShareUrl(found); }catch(e){}
+                  } else {
+                    step('⚠️ لم يُعثر على رابط Viewer — اضغط «عرض الخلفية»', 90);
+                  }
+                } catch(e){
+                  step('⚠️ حدث خطأ — اضغط «عرض الخلفية» للمتابعة', 90);
+                } finally {
+                  window.__bgShareRunning = false;
+                }
+              }
+              run();
             })();
         """.trimIndent()
 
