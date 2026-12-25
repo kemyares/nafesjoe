@@ -309,6 +309,11 @@ class MainActivity : AppCompatActivity() {
             background = makeAppBackground()
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         mainPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
