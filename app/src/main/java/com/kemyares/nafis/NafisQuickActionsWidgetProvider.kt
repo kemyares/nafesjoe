@@ -45,6 +45,8 @@ class NafisQuickActionsWidgetProvider : AppWidgetProvider() {
             val bgRes = when (style) {
                 "AMOLED" -> R.drawable.widget_bg_amoled
                 "EMERALD" -> R.drawable.widget_bg_emerald
+                "OCEAN" -> R.drawable.widget_bg_ocean
+                "VIOLET" -> R.drawable.widget_bg_violet
                 "SOLID" -> R.drawable.widget_bg
                 else -> R.drawable.widget_bg_glass
             }

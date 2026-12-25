@@ -1712,6 +1712,8 @@ class MainActivity : AppCompatActivity() {
         val curWidgetLabel = when (curWidgetStyle) {
             "AMOLED" -> "AMOLED"
             "EMERALD" -> "زمردي"
+            "OCEAN" -> "محيطي"
+            "VIOLET" -> "بنفسجي"
             "SOLID" -> "داكن"
             else -> "Glass"
         }
@@ -1823,6 +1825,8 @@ class MainActivity : AppCompatActivity() {
             Triple("GLASS", "زجاجي شفاف (Liquid Glass)", "خلفية شفافة أنيقة مع إطار مضيء"),
             Triple("AMOLED", "أسود صافي (AMOLED Glass)", "أسود عميق مريح للبطارية والعين"),
             Triple("EMERALD", "زمردي زجاجي (Emerald Glass)", "أخضر داكن شفاف بإطار زمردي"),
+            Triple("OCEAN", "محيطي زجاجي (Ocean Glass)", "أزرق عميق شفاف بإطار سماوي"),
+            Triple("VIOLET", "بنفسجي زجاجي (Violet Glass)", "بنفسجي ليلي شفاف بإطار مضيء"),
             Triple("SOLID", "داكن كلاسيكي (Midnight Solid)", "خلفية معتمة هادئة")
         )
         styles.forEach { (key, title, desc) ->
@@ -1833,8 +1837,10 @@ class MainActivity : AppCompatActivity() {
                 iconKind = "pacs",
                 iconColor = when (key) {
                     "EMERALD" -> Palette.GREEN_TEXT
+                    "OCEAN" -> Palette.BLUE_TEXT
+                    "VIOLET" -> Palette.PURPLE_TEXT
                     "AMOLED" -> Palette.TEXT_PRIMARY
-                    "SOLID" -> Palette.BLUE_TEXT
+                    "SOLID" -> Palette.TEXT_SECONDARY
                     else -> Palette.TEAL_TEXT
                 }
             ) {

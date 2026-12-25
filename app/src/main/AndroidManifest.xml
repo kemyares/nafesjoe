@@ -75,6 +75,18 @@
                 android:resource="@xml/nafis_actions_widget_info" />
         </receiver>
 
+        <!-- ويدجت الإحصائيات التفصيلية (4 مربعات) -->
+        <receiver
+            android:name=".NafisDetailedStatsWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/nafis_stats_widget_info" />
+        </receiver>
+
         <!-- FileProvider لفتح وتثبيت ملف APK التحديث مباشرة -->
         <provider
             android:name="androidx.core.content.FileProvider"
