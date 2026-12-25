@@ -23,6 +23,7 @@ class NafisWidgetProvider : AppWidgetProvider() {
             for (id in ids) {
                 updateWidget(context, manager, id)
             }
+            NafisQuickActionsWidgetProvider.refreshAll(context)
         }
 
         private fun updateWidget(context: Context, manager: AppWidgetManager, appWidgetId: Int) {

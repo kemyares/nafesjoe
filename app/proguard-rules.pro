@@ -10,6 +10,7 @@
 -keep class com.kemyares.nafis.ShiftMonitorService { *; }
 -keep class com.kemyares.nafis.NotificationActionReceiver { *; }
 -keep class com.kemyares.nafis.NafisWidgetProvider { *; }
+-keep class com.kemyares.nafis.NafisQuickActionsWidgetProvider { *; }
 -keep class com.kemyares.nafis.SyncWorker { *; }
 
 # Keep OkHttp / Okio

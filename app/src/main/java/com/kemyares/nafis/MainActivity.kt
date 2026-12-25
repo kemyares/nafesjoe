@@ -1280,9 +1280,12 @@ class MainActivity : AppCompatActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                val r = 18f * density
+                val r = (if (isGlassTheme) 24f else 18f) * density
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                setColor(Color.parseColor(surfaceHex))
+                setColor(Color.parseColor(if (isGlassTheme) "#E8070C16" else surfaceHex))
+                if (isGlassTheme) {
+                    setStroke(dp(1).coerceAtLeast(1), Color.parseColor("#38FFFFFF"))
+                }
             }
             setPadding(dp(16), dp(10), dp(16), dp(18))
         }
@@ -3289,10 +3292,53 @@ class MainActivity : AppCompatActivity() {
         defaultPatientName: String = "",
         caseObj: RadiationCase? = null
     ) {
-        val (sheet, box) = createBottomSheet(
-            "بحث PACS المخصص (Kem Sonic)",
-            "اكتب الاسم (عربي أو إنجليزي) أو الكود مع اختيار الجهاز والتاريخ"
-        )
+        val sheet = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar).apply {
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window?.statusBarColor = Color.parseColor(bgHex)
+            window?.navigationBarColor = Color.parseColor(bgHex)
+        }
+        val pageRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = makeAppBackground()
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(surfaceHex, 0f, Palette.BORDER, 1)
+            setPadding(dp(14), dp(28), dp(14), dp(14))
+        }
+        val backChip = makeChip("رجوع", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 12, 12f, 12, 7, 12f)
+        backChip.root.setOnClickListener { sheet.dismiss() }
+        header.addView(backChip.root)
+        header.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+            addView(TextView(this@MainActivity).apply {
+                text = "بحث PACS المخصص (Kem Sonic)"
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                textSize = 15.5f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "اكتب الاسم (عربي أو إنجليزي) أو الكود مع اختيار الجهاز والتاريخ"
+                setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                textSize = 11f
+            })
+        })
+        pageRoot.addView(header)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(28))
+        }
+        scroll.addView(box)
+        pageRoot.addView(scroll)
+        sheet.setContentView(pageRoot)
 
         var selectedMod = ""
         var selectedDate = ""
