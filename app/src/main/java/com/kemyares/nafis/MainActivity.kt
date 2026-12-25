@@ -3521,7 +3521,6 @@ class MainActivity : AppCompatActivity() {
                 searchUrl
             }
             val title = if (idVal.isNotEmpty()) "شير PACS — $idVal" else "شير $searchTitle"
-            sheet.dismiss()
             runBackgroundPacsShare(targetUrl, title)
         })
 
@@ -3618,42 +3617,126 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun runBackgroundPacsShare(targetUrl: String, title: String) {
-        Toast.makeText(this, "جارٍ إنشاء رابط الشير من PACS بالخلفية...", Toast.LENGTH_SHORT).show()
         val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+        val statusDialog = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar).apply {
+            setCancelable(true)
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            window?.setGravity(Gravity.BOTTOM)
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+
+        val bannerRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = roundedBg("#F0101826", 18f, Palette.BLUE_SOFT_BORDER, 1)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(10), dp(10), dp(10), dp(14)) }
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val statusTv = TextView(this).apply {
+            text = "⏳ جارٍ تحميل قائمة PACS..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val toggleBtn = makeChip("عرض الخلفية", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 10.5f, 8, 5, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        val closeBtn = makeChip("إلغاء", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 8, 5, 10f)
+        topRow.addView(statusTv)
+        topRow.addView(toggleBtn.root)
+        topRow.addView(closeBtn.root)
+        bannerRoot.addView(topRow)
+
+        val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 15
+            progressTintList = ColorStateList.valueOf(Color.parseColor(Palette.BLUE_TEXT))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor(Palette.BORDER))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)).apply { topMargin = dp(8) }
+        }
+        bannerRoot.addView(progressBar)
+
         val hiddenWeb = WebView(this).apply {
-            visibility = View.INVISIBLE
-            layoutParams = FrameLayout.LayoutParams(1, 1)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)).apply { topMargin = dp(8) }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.databaseEnabled = true
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        }
+        bannerRoot.addView(hiddenWeb)
+
+        val wrapper = FrameLayout(this).apply {
+            setPadding(dp(10), dp(10), dp(10), dp(14))
+            addView(bannerRoot)
+        }
+        statusDialog.setContentView(wrapper)
+
+        var bgVisible = false
+        toggleBtn.root.setOnClickListener {
+            bgVisible = !bgVisible
+            hiddenWeb.visibility = if (bgVisible) View.VISIBLE else View.GONE
+            toggleBtn.label.text = if (bgVisible) "إخفاء الخلفية" else "عرض الخلفية"
+        }
+
+        fun updateStep(msg: String, prog: Int) {
+            runOnUiThread {
+                statusTv.text = msg
+                progressBar.progress = prog
+            }
         }
 
         fun cleanup() {
             runOnUiThread {
                 try {
-                    rootLayout.removeView(hiddenWeb)
+                    if (statusDialog.isShowing) statusDialog.dismiss()
                     hiddenWeb.stopLoading()
                     hiddenWeb.destroy()
                 } catch (_: Exception) {}
             }
         }
 
-        val timeoutRunnable = Runnable {
+        closeBtn.root.setOnClickListener {
             if (done.compareAndSet(false, true)) {
                 cleanup()
-                Toast.makeText(this, "جارٍ فتح شاشة الشير يدوياً...", Toast.LENGTH_SHORT).show()
-                startActivity(Intent(this, ShareWebViewActivity::class.java).apply {
-                    putExtra("url", targetUrl)
-                    putExtra("title", title)
-                    putExtra("auto_share", true)
-                })
+                Toast.makeText(this, "تم إلغاء الشير بالخلفية", Toast.LENGTH_SHORT).show()
             }
         }
-        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-        mainHandler.postDelayed(timeoutRunnable, 45_000L)
+
+        statusDialog.setOnCancelListener {
+            if (done.compareAndSet(false, true)) {
+                cleanup()
+            }
+        }
+
+        val timeoutRunnable = Runnable {
+            if (done.compareAndSet(false, true)) {
+                updateStep("⚠️ استغرق وقتاً أطول — اضغط «عرض الخلفية» للمتابعة", 100)
+                Toast.makeText(this, "يمكنك فتح «شير من PACS» يدوياً لو يحتاج تسجيل دخول", Toast.LENGTH_LONG).show()
+                cleanup()
+            }
+        }
+        mainHandler.postDelayed(timeoutRunnable, 60_000L)
 
         hiddenWeb.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun onStep(msg: String, prog: Int) {
+                if (!done.get()) updateStep(msg, prog)
+            }
+
             @android.webkit.JavascriptInterface
             fun onShareUrl(url: String) {
                 if (url.isBlank() || !done.compareAndSet(false, true)) return
@@ -3663,7 +3746,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putString("last_pacs_share_link", url).apply()
                     savePacsShareHistory(title, url)
                     copyToClipboard("PACSShareLink", url)
-                    Toast.makeText(this@MainActivity, "تم استخراج رابط الشير من PACS ونسخه", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "✅ تم استخراج رابط الشير ونسخه", Toast.LENGTH_SHORT).show()
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, "$title\n$url")
@@ -3680,6 +3763,7 @@ class MainActivity : AppCompatActivity() {
               const PACS_HOST = 'pacs.omegascaneg.com';
               function vis(el){ if(!el) return false; const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'; }
               function clickEl(el){ if(!el) return; ['mousedown','mouseup','click'].forEach(t=>el.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window}))); }
+              function step(m,p){ try{ BgShareBridge.onStep(m,p); }catch(e){} }
               function findUrl(){
                 const rx=/https?:\/\/[^\s<>]+/g;
                 for(const i of document.querySelectorAll('input,textarea')){
@@ -3689,38 +3773,67 @@ class MainActivity : AppCompatActivity() {
                 const m=txt.match(rx)||[];
                 return m.find(u=>u.toLowerCase().includes(PACS_HOST)&&u.toLowerCase().includes('viewer')&&!u.includes('#/list'))||null;
               }
-              function findShareBtn(){
+              function findToolbarShare(){
                 const all=Array.from(document.querySelectorAll('button,a,div,span,i,li'));
-                let b=all.find(el=>vis(el)&&el.innerText&&el.innerText.trim()==='Share'&&el.children.length===0);
-                if(b) return b;
+                let b=all.find(el=>vis(el)&&el.getBoundingClientRect().top<300&&(el.getAttribute('title')||'').toLowerCase().includes('share'));
+                if(b) return b.closest('button,a,li')||b;
                 b=all.find(el=>{
                   if(!vis(el)) return false;
-                  const a=[el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('ng-click'),el.className||'',el.id].join(' ').toLowerCase();
+                  const r=el.getBoundingClientRect();
+                  if(r.top>300) return false;
+                  const a=[el.getAttribute('aria-label'),el.getAttribute('ng-click'),el.className||'',el.id].join(' ').toLowerCase();
                   return a.includes('share')&&!a.includes('unshare');
                 });
                 return b?(b.closest('button,a,li')||b):null;
               }
-              let clicked=false;
-              let tries=0;
+              function findModalShareBtn(){
+                const btns=Array.from(document.querySelectorAll('button')).filter(b=>vis(b)&&(b.innerText||'').trim()==='Share');
+                if(btns.length>0) return btns[btns.length-1];
+                return null;
+              }
+              let step1=false, step2=false, tries=0;
+              step('⏳ جارٍ البحث عن زر Share...', 25);
               const timer=setInterval(()=>{
                 tries++;
                 const u=findUrl();
-                if(u){ clearInterval(timer); try{ BgShareBridge.onShareUrl(u); }catch(e){} return; }
-                if(!clicked){
-                  const btn=findShareBtn();
-                  if(btn){ clicked=true; clickEl(btn); }
+                if(u){
+                  clearInterval(timer);
+                  step('✅ تم استخراج رابط الشير!', 100);
+                  try{ BgShareBridge.onShareUrl(u); }catch(e){}
+                  return;
                 }
-                if(tries>35){ clearInterval(timer); }
+                const modalShare=findModalShareBtn();
+                if(modalShare && !step2){
+                  step2=true;
+                  step('🔗 تم فتح نافذة Share — جارٍ إنشاء الرابط...', 65);
+                  clickEl(modalShare);
+                  return;
+                }
+                if(!step1){
+                  const tb=findToolbarShare();
+                  if(tb){
+                    step1=true;
+                    step('🖱️ تم الضغط على Share — جارٍ فتح النافذة...', 45);
+                    clickEl(tb);
+                  }
+                }
+                if(step2 && tries%6===0){
+                  step('⏳ جارٍ انتظار استجابة SonicDICOM...', Math.min(95, 65 + Math.floor(tries/2)));
+                }
+                if(tries>110){ clearInterval(timer); }
               }, 500);
             })();
         """.trimIndent()
 
         hiddenWeb.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (!done.get()) view?.evaluateJavascript(bgJs, null)
+                if (!done.get()) {
+                    updateStep("📄 تم تحميل الصفحة — جارٍ تشغيل الأتمتة...", 30)
+                    view?.evaluateJavascript(bgJs, null)
+                }
             }
         }
-        rootLayout.addView(hiddenWeb)
+        statusDialog.show()
         hiddenWeb.loadUrl(targetUrl)
     }
 
