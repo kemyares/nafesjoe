@@ -42,8 +42,15 @@ class NafisWidgetProvider : AppWidgetProvider() {
                 else -> R.drawable.widget_bg_glass
             }
 
+            val fontSize = prefs.getString("widget_font_size", "NORMAL") ?: "NORMAL"
+            val countSp = when (fontSize) {
+                "SMALL" -> 10.5f
+                "LARGE" -> 14.5f
+                else -> 12f
+            }
             val views = RemoteViews(context.packageName, R.layout.widget_nafis)
             views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
+            views.setTextViewTextSize(R.id.widget_counts, android.util.TypedValue.COMPLEX_UNIT_SP, countSp)
             views.setTextViewText(R.id.widget_counts, summary)
             views.setTextViewText(R.id.widget_updated, updated)
 

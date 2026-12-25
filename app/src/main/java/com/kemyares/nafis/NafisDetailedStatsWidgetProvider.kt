@@ -10,6 +10,13 @@ import android.widget.RemoteViews
 
 class NafisDetailedStatsWidgetProvider : AppWidgetProvider() {
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            NafisWidgetProvider.refreshAll(context)
+        }
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (id in appWidgetIds) {
             updateWidget(context, appWidgetManager, id)
@@ -17,6 +24,8 @@ class NafisDetailedStatsWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        const val ACTION_REFRESH = "com.kemyares.nafis.ACTION_WIDGET_REFRESH"
+
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, NafisDetailedStatsWidgetProvider::class.java))
@@ -44,13 +53,35 @@ class NafisDetailedStatsWidgetProvider : AppWidgetProvider() {
                 else -> R.drawable.widget_bg_glass
             }
 
+            val fontSize = prefs.getString("widget_font_size", "NORMAL") ?: "NORMAL"
+            val numSp = when (fontSize) {
+                "SMALL" -> 13f
+                "LARGE" -> 20f
+                else -> 16f
+            }
+
             val views = RemoteViews(context.packageName, R.layout.widget_nafis_stats)
             views.setInt(R.id.widget_stats_root, "setBackgroundResource", bgRes)
+            views.setTextViewTextSize(R.id.stat_total_val, android.util.TypedValue.COMPLEX_UNIT_SP, numSp)
+            views.setTextViewTextSize(R.id.stat_ct_val, android.util.TypedValue.COMPLEX_UNIT_SP, numSp)
+            views.setTextViewTextSize(R.id.stat_mr_val, android.util.TypedValue.COMPLEX_UNIT_SP, numSp)
+            views.setTextViewTextSize(R.id.stat_cr_val, android.util.TypedValue.COMPLEX_UNIT_SP, numSp)
             views.setTextViewText(R.id.stat_total_val, parseCount(summary, """فحوصات:\s*(\d+)"""))
             views.setTextViewText(R.id.stat_ct_val, parseCount(summary, """CT:\s*(\d+)"""))
             views.setTextViewText(R.id.stat_mr_val, parseCount(summary, """MRI:\s*(\d+)"""))
             views.setTextViewText(R.id.stat_cr_val, parseCount(summary, """CR:\s*(\d+)"""))
             views.setTextViewText(R.id.widget_stats_updated, updated)
+
+            val refreshIntent = Intent(context, NafisDetailedStatsWidgetProvider::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            val refreshPi = PendingIntent.getBroadcast(
+                context,
+                991,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.btn_widget_refresh, refreshPi)
 
             val appIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

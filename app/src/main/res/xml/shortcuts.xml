@@ -1,6 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="open_today"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_today"
+        android:shortcutShortLabel="@string/shortcut_today_short"
+        android:shortcutLongLabel="@string/shortcut_today_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kemyares.nafis"
+            android:targetClass="com.kemyares.nafis.MainActivity">
+            <extra android:name="shortcut_action" android:value="open_today" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_pacs_search"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_search"
+        android:shortcutShortLabel="@string/shortcut_pacs_short"
+        android:shortcutLongLabel="@string/shortcut_pacs_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kemyares.nafis"
+            android:targetClass="com.kemyares.nafis.MainActivity">
+            <extra android:name="shortcut_action" android:value="open_pacs_search" />
+        </intent>
+    </shortcut>
+
+    <shortcut
         android:shortcutId="open_ct"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_view"
@@ -15,30 +43,16 @@
     </shortcut>
 
     <shortcut
-        android:shortcutId="toggle_shift"
+        android:shortcutId="open_mr"
         android:enabled="true"
-        android:icon="@android:drawable/ic_popup_sync"
-        android:shortcutShortLabel="@string/shortcut_shift_short"
-        android:shortcutLongLabel="@string/shortcut_shift_long">
+        android:icon="@android:drawable/ic_menu_compass"
+        android:shortcutShortLabel="@string/shortcut_mr_short"
+        android:shortcutLongLabel="@string/shortcut_mr_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kemyares.nafis"
             android:targetClass="com.kemyares.nafis.MainActivity">
-            <extra android:name="shortcut_action" android:value="toggle_shift" />
-        </intent>
-    </shortcut>
-
-    <shortcut
-        android:shortcutId="open_report"
-        android:enabled="true"
-        android:icon="@android:drawable/ic_menu_agenda"
-        android:shortcutShortLabel="@string/shortcut_report_short"
-        android:shortcutLongLabel="@string/shortcut_report_long">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.kemyares.nafis"
-            android:targetClass="com.kemyares.nafis.MainActivity">
-            <extra android:name="shortcut_action" android:value="open_report" />
+            <extra android:name="shortcut_action" android:value="filter_mr" />
         </intent>
     </shortcut>
 </shortcuts>

@@ -359,8 +359,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleShortcutIntent(intent: Intent?) {
         when (intent?.getStringExtra("shortcut_action")) {
+            "open_today" -> {
+                selectedCal = Calendar.getInstance()
+                currentModality = "ALL"
+                updateSelectorLabels()
+                loadCases()
+            }
+            "open_pacs_search" -> {
+                rootLayout.post { showCustomPacsSearchSheet() }
+            }
             "filter_ct" -> {
                 currentModality = "CT"
+                updateSelectorLabels()
+                renderCases()
+            }
+            "filter_mr" -> {
+                currentModality = "MRI"
                 updateSelectorLabels()
                 renderCases()
             }
@@ -457,6 +471,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val pacsHeaderBtn = makeIconOnlyButton("pacs", Palette.TEAL_TEXT, Palette.TEAL_SOFT_BG, Palette.TEAL_SOFT_BORDER, 36).apply {
+            contentDescription = "Kem Sonic PACS Hub"
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                hideKeyboard()
+                showKemSonicHubSheet()
+            }
+        }
+
         val settingsIconBtn = makeIconOnlyButton("gear", Palette.TEXT_PRIMARY, Palette.SURFACE_ALT, Palette.BORDER, 36).apply {
             contentDescription = "الإعدادات"
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
@@ -477,6 +500,7 @@ class MainActivity : AppCompatActivity() {
         row.addView(titleCol)
         row.addView(compactToggleBtn)
         row.addView(refreshIconBtn)
+        row.addView(pacsHeaderBtn)
         row.addView(settingsIconBtn)
         row.addView(loginChip)
         mainPanel.addView(row)
@@ -1775,6 +1799,57 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(cornerRow)
 
+        container.addView(TextView(this).apply {
+            text = "لون التمييز المخصص (Accent Color)"
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        val curAccent = prefs.getString("app_accent_color", "CYAN") ?: "CYAN"
+        val accentRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        listOf(
+            "CYAN" to "سماوي",
+            "GREEN" to "أخضر",
+            "VIOLET" to "بنفسجي",
+            "AMBER" to "كهرماني",
+            "ROSE" to "وردي"
+        ).forEachIndexed { idx, (akey, alabel) ->
+            val active = curAccent == akey
+            val aColor = when (akey) {
+                "GREEN" -> Palette.GREEN_TEXT
+                "VIOLET" -> Palette.PURPLE_TEXT
+                "AMBER" -> Palette.AMBER_TEXT
+                "ROSE" -> Palette.RED_TEXT
+                else -> Palette.BLUE_TEXT
+            }
+            val chip = makeChip(
+                alabel,
+                if (active) aColor else Palette.SURFACE_ELEV,
+                if (active) aColor else Palette.BORDER,
+                if (active) "#0A0F18" else aColor,
+                null, 11, 10.5f, 4, 7, 11f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 4) marginEnd = dp(4)
+                }
+            }
+            chip.root.setOnClickListener {
+                prefs.edit().putString("app_accent_color", akey).apply()
+                Toast.makeText(this, "تم حفظ لون التمييز: $alabel", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                recreate()
+            }
+            accentRow.addView(chip.root)
+        }
+        container.addView(accentRow)
+
         val themes = listOf(
             Triple("GLASS", "الزجاجي الأسود (Liquid Glass)", "تأثير شفافية وإطارات لامعة مستوحى من Apple و Oppo"),
             Triple("MIDNIGHT", "الليلي الكحلي (Midnight Slate)", "ثيم طبي هادئ وعصري #0A0F18"),
@@ -1820,7 +1895,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun showWidgetStyleSheet() {
         val cur = prefs.getString("widget_style", "GLASS") ?: "GLASS"
+        val curFont = prefs.getString("widget_font_size", "NORMAL") ?: "NORMAL"
         val (dialog, container) = createBottomSheet("شكل ولون الويدجت", "يتطبق فوراً على كل الويدجتات على الشاشة الرئيسية")
+
+        container.addView(TextView(this).apply {
+            text = "حجم الخط في الويدجت"
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        val fontRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        listOf("SMALL" to "صغير", "NORMAL" to "متوسط", "LARGE" to "كبير").forEachIndexed { idx, (fkey, flabel) ->
+            val active = curFont == fkey
+            val chip = makeChip(
+                flabel,
+                if (active) Palette.BLUE else Palette.SURFACE_ELEV,
+                if (active) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
+                if (active) "#FFFFFF" else Palette.TEXT_SECONDARY,
+                null, 12, 11.5f, 8, 8, 12f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 2) marginEnd = dp(6)
+                }
+            }
+            chip.root.setOnClickListener {
+                prefs.edit().putString("widget_font_size", fkey).apply()
+                NafisWidgetProvider.refreshAll(this)
+                Toast.makeText(this, "تم تحديث حجم خط الويدجت", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            fontRow.addView(chip.root)
+        }
+        container.addView(fontRow)
         val styles = listOf(
             Triple("GLASS", "زجاجي شفاف (Liquid Glass)", "خلفية شفافة أنيقة مع إطار مضيء"),
             Triple("AMOLED", "أسود صافي (AMOLED Glass)", "أسود عميق مريح للبطارية والعين"),

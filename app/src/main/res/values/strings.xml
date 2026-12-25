@@ -1,9 +1,11 @@
 <resources>
     <string name="app_name">Nafis Monitor</string>
-    <string name="shortcut_ct_short">حالات CT</string>
-    <string name="shortcut_ct_long">فتح حالات الأشعة المقطعية CT</string>
-    <string name="shortcut_shift_short">الشيفت المباشر</string>
-    <string name="shortcut_shift_long">تشغيل أو إيقاف وضع الشيفت المباشر</string>
-    <string name="shortcut_report_short">تقرير الشيفت</string>
-    <string name="shortcut_report_long">فتح تقرير الشيفت اليومي</string>
+    <string name="shortcut_today_short">فحوصات اليوم</string>
+    <string name="shortcut_today_long">عرض فحوصات اليوم</string>
+    <string name="shortcut_pacs_short">بحث PACS</string>
+    <string name="shortcut_pacs_long">فتح بحث Kem Sonic في PACS</string>
+    <string name="shortcut_ct_short">CT اليوم</string>
+    <string name="shortcut_ct_long">فتح حالات الأشعة المقطعية CT اليوم</string>
+    <string name="shortcut_mr_short">MR اليوم</string>
+    <string name="shortcut_mr_long">فتح حالات الرنين المغناطيسي MR اليوم</string>
 </resources>
