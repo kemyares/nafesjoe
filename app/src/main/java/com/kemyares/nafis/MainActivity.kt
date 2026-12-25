@@ -156,6 +156,36 @@ class MainActivity : AppCompatActivity() {
             else -> 0f
         }
 
+    private val currentAccentKey: String
+        get() = prefs.getString("app_accent_color", "CYAN") ?: "CYAN"
+
+    private val accentSolidHex: String
+        get() = when (currentAccentKey) {
+            "GREEN" -> Palette.GREEN
+            "VIOLET" -> "#7C3AED"
+            "AMBER" -> Palette.AMBER
+            "ROSE" -> "#E11D48"
+            else -> Palette.BLUE
+        }
+
+    private val accentSoftBgHex: String
+        get() = when (currentAccentKey) {
+            "GREEN" -> Palette.GREEN_SOFT_BG
+            "VIOLET" -> Palette.PURPLE_SOFT_BG
+            "AMBER" -> Palette.AMBER_SOFT_BG
+            "ROSE" -> Palette.RED_SOFT_BG
+            else -> Palette.BLUE_SOFT_BG
+        }
+
+    private val accentSoftBorderHex: String
+        get() = when (currentAccentKey) {
+            "GREEN" -> "#15803D"
+            "VIOLET" -> Palette.PURPLE_SOFT_BORDER
+            "AMBER" -> Palette.AMBER_SOFT_BORDER
+            "ROSE" -> "#9F1239"
+            else -> Palette.BLUE_SOFT_BORDER
+        }
+
     private val bgHex: String
         get() = when (currentThemeKey) {
             "GLASS" -> "#030508"
@@ -1157,7 +1187,14 @@ class MainActivity : AppCompatActivity() {
                 Palette.SURFACE_DARK.uppercase(), "#121926" -> "#14FFFFFF"
                 Palette.SURFACE_ALT.uppercase(), "#172030" -> "#1AFFFFFF"
                 Palette.SURFACE_ELEV.uppercase(), "#1D293B" -> "#24FFFFFF"
-                Palette.BLUE_SOFT_BG.uppercase() -> "#2E38BDF8"
+                Palette.BLUE.uppercase() -> accentSolidHex
+                Palette.BLUE_SOFT_BG.uppercase() -> when (currentAccentKey) {
+                    "GREEN" -> "#2E34D399"
+                    "VIOLET" -> "#2EC4B5FD"
+                    "AMBER" -> "#2EFBBF24"
+                    "ROSE" -> "#2EFB7185"
+                    else -> "#2E38BDF8"
+                }
                 Palette.GREEN_SOFT_BG.uppercase() -> "#2A34D399"
                 Palette.TEAL_SOFT_BG.uppercase() -> "#2A2DD4BF"
                 Palette.AMBER_SOFT_BG.uppercase() -> "#2AFBBF24"
@@ -1166,14 +1203,26 @@ class MainActivity : AppCompatActivity() {
                 else -> fillHex
             }
         } else {
-            fillHex
+            when (fillHex.uppercase()) {
+                Palette.BLUE.uppercase() -> accentSolidHex
+                Palette.BLUE_SOFT_BG.uppercase() -> accentSoftBgHex
+                else -> fillHex
+            }
         }
         val resolvedStroke = if (isGlassTheme && strokeHex != null) {
             when (strokeHex.uppercase()) {
                 Palette.BORDER.uppercase(), Palette.BORDER_LIGHT.uppercase() -> "#2EFFFFFF"
-                Palette.BLUE_SOFT_BORDER.uppercase() -> "#6638BDF8"
+                Palette.BLUE_SOFT_BORDER.uppercase() -> when (currentAccentKey) {
+                    "GREEN" -> "#6634D399"
+                    "VIOLET" -> "#66C4B5FD"
+                    "AMBER" -> "#66FBBF24"
+                    "ROSE" -> "#66FB7185"
+                    else -> "#6638BDF8"
+                }
                 else -> strokeHex
             }
+        } else if (strokeHex != null && strokeHex.uppercase() == Palette.BLUE_SOFT_BORDER.uppercase()) {
+            accentSoftBorderHex
         } else {
             strokeHex
         }
