@@ -213,6 +213,8 @@ class MainActivity : AppCompatActivity() {
     private var searchQuery = ""
     private var isExternalWebMode = false
     private var returnToPacsHubOnWebBack = false
+    private var lastPacsSearchId = ""
+    private var lastPacsSearchName = ""
     private var currentWebUrl = ""
     private var loadJob: Job? = null
     private val expandedNotes = mutableSetOf<String>()
@@ -959,7 +961,7 @@ class MainActivity : AppCompatActivity() {
                     mainPanel.visibility = View.VISIBLE
                     if (returnToPacsHubOnWebBack) {
                         returnToPacsHubOnWebBack = false
-                        showKemSonicHubSheet()
+                        showCustomPacsSearchSheet(lastPacsSearchId, lastPacsSearchName)
                     }
                 } else {
                     val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
@@ -3491,6 +3493,8 @@ class MainActivity : AppCompatActivity() {
             trailingColor = "#FFFFFF"
         ) {
             val (url, title) = buildSearchUrl()
+            lastPacsSearchId = etId.text.toString().trim()
+            lastPacsSearchName = etName.text.toString().trim()
             sheet.dismiss()
             activeHubDialog?.dismiss()
             returnToPacsHubOnWebBack = true
@@ -3507,6 +3511,8 @@ class MainActivity : AppCompatActivity() {
             if (idVal.isEmpty()) {
                 Toast.makeText(this, "اكتب كود المريض أولاً", Toast.LENGTH_SHORT).show()
             } else {
+                lastPacsSearchId = idVal
+                lastPacsSearchName = etName.text.toString().trim()
                 sheet.dismiss()
                 activeHubDialog?.dismiss()
                 returnToPacsHubOnWebBack = true
