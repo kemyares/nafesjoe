@@ -3565,7 +3565,7 @@ class MainActivity : AppCompatActivity() {
 
         fun renderHistory() {
             historyContainer.removeAllViews()
-            val historyList = getPacsShareHistory()
+            val historyList = PacsManager.getShareHistory(prefs)
             val histHeader = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -3655,7 +3655,7 @@ class MainActivity : AppCompatActivity() {
                         root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
                     }
                     bDel.root.setOnClickListener {
-                        removePacsShareHistoryAt(idx)
+                        PacsManager.removeShareHistoryAt(prefs, idx)
                         renderHistory()
                     }
 
@@ -3673,56 +3673,6 @@ class MainActivity : AppCompatActivity() {
         refreshHubHistoryAction = { runOnUiThread { renderHistory() } }
         renderHistory()
         sheet.show()
-    }
-
-    private fun savePacsShareHistory(title: String, url: String) {
-        try {
-            val raw = prefs.getString("pacs_share_history_json", "[]") ?: "[]"
-            val arr = org.json.JSONArray(raw)
-            val newArr = org.json.JSONArray()
-            val timeStr = SimpleDateFormat("dd/MM HH:mm", Locale.ENGLISH).format(Calendar.getInstance().time)
-            newArr.put(org.json.JSONObject().apply {
-                put("title", title)
-                put("url", url)
-                put("time", timeStr)
-            })
-            var count = 1
-            for (i in 0 until arr.length()) {
-                if (count >= 25) break
-                val obj = arr.optJSONObject(i) ?: continue
-                if (obj.optString("url") == url) continue
-                newArr.put(obj)
-                count++
-            }
-            prefs.edit().putString("pacs_share_history_json", newArr.toString()).apply()
-            refreshHubHistoryAction?.invoke()
-        } catch (_: Exception) {}
-    }
-
-    private fun getPacsShareHistory(): List<Triple<String, String, String>> {
-        val list = mutableListOf<Triple<String, String, String>>()
-        try {
-            val raw = prefs.getString("pacs_share_history_json", "[]") ?: "[]"
-            val arr = org.json.JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val u = obj.optString("url", "")
-                if (u.isNotBlank()) list.add(Triple(obj.optString("title", "رابط PACS"), u, obj.optString("time", "")))
-            }
-        } catch (_: Exception) {}
-        return list
-    }
-
-    private fun removePacsShareHistoryAt(index: Int) {
-        try {
-            val raw = prefs.getString("pacs_share_history_json", "[]") ?: "[]"
-            val arr = org.json.JSONArray(raw)
-            val newArr = org.json.JSONArray()
-            for (i in 0 until arr.length()) {
-                if (i != index) arr.optJSONObject(i)?.let { newArr.put(it) }
-            }
-            prefs.edit().putString("pacs_share_history_json", newArr.toString()).apply()
-        } catch (_: Exception) {}
     }
 
     private fun showSimpleQrDialog(title: String, link: String) {
@@ -4276,7 +4226,8 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     cleanup()
                     prefs.edit().putString("last_pacs_share_link", url).apply()
-                    savePacsShareHistory(finalTitle, url)
+                    PacsManager.saveShareHistory(prefs, finalTitle, url)
+                    refreshHubHistoryAction?.invoke()
                     copyToClipboard("PACSShareLink", url)
                     Toast.makeText(this@MainActivity, "✅ تم استخراج رابط الشير ونسخه", Toast.LENGTH_SHORT).show()
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
