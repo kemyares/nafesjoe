@@ -2964,6 +2964,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var activeHubDialog: android.app.Dialog? = null
+    private var refreshHubHistoryAction: (() -> Unit)? = null
 
     private fun showKemSonicHubSheet() {
         activeHubDialog?.dismiss()
@@ -2973,7 +2974,12 @@ class MainActivity : AppCompatActivity() {
             window?.navigationBarColor = Color.parseColor(bgHex)
         }
         activeHubDialog = sheet
-        sheet.setOnDismissListener { if (activeHubDialog === sheet) activeHubDialog = null }
+        sheet.setOnDismissListener {
+            if (activeHubDialog === sheet) {
+                activeHubDialog = null
+                refreshHubHistoryAction = null
+            }
+        }
         val pageRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -3104,112 +3110,124 @@ class MainActivity : AppCompatActivity() {
         })
 
         // --- سجل روابط الشير (Kem Sonic History) ---
-        val historyList = getPacsShareHistory()
-        val histHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val historyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12); bottomMargin = dp(8) }
+            )
         }
-        histHeader.addView(TextView(this).apply {
-            text = "سجل روابط الشير (${historyList.size})"
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        if (historyList.isNotEmpty()) {
-            val clearBtn = makeChip("مسح الكل", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 8, 4, 10f)
-            clearBtn.root.setOnClickListener {
-                prefs.edit().remove("pacs_share_history_json").apply()
-                sheet.dismiss()
-                showKemSonicHubSheet()
-            }
-            histHeader.addView(clearBtn.root)
-        }
-        box.addView(histHeader)
+        box.addView(historyContainer)
 
-        if (historyList.isEmpty()) {
-            box.addView(TextView(this).apply {
-                text = "لا توجد روابط شير محفوظة بعد — استخدم «شير PACS بالخلفية» لحفظها هنا تلقائياً"
-                setTextColor(Color.parseColor(Palette.TEXT_MUTED))
-                textSize = 12f
-                background = roundedBg(Palette.SURFACE_ALT, 12f, Palette.BORDER, 1)
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+        fun renderHistory() {
+            historyContainer.removeAllViews()
+            val historyList = getPacsShareHistory()
+            val histHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(12); bottomMargin = dp(8) }
+            }
+            histHeader.addView(TextView(this).apply {
+                text = "سجل روابط الشير (${historyList.size})"
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
-        } else {
-            historyList.forEachIndexed { idx, (itemTitle, itemUrl, itemTime) ->
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = roundedBg(Palette.SURFACE_ALT, 14f, Palette.BORDER, 1)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(8) }
+            if (historyList.isNotEmpty()) {
+                val clearBtn = makeChip("مسح الكل", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 8, 4, 10f)
+                clearBtn.root.setOnClickListener {
+                    prefs.edit().remove("pacs_share_history_json").apply()
+                    renderHistory()
                 }
-                card.addView(TextView(this).apply {
-                    text = itemTitle.ifBlank { "رابط PACS" }
-                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-                    textSize = 13f
-                    typeface = Typeface.DEFAULT_BOLD
+                histHeader.addView(clearBtn.root)
+            }
+            historyContainer.addView(histHeader)
+
+            if (historyList.isEmpty()) {
+                historyContainer.addView(TextView(this).apply {
+                    text = "لا توجد روابط شير محفوظة بعد — استخدم «شير PACS بالخلفية» لحفظها هنا تلقائياً"
+                    setTextColor(Color.parseColor(Palette.TEXT_MUTED))
+                    textSize = 12f
+                    background = roundedBg(Palette.SURFACE_ALT, 12f, Palette.BORDER, 1)
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
                 })
-                card.addView(TextView(this).apply {
-                    text = if (itemTime.isNotBlank()) "$itemTime • $itemUrl" else itemUrl
-                    setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
-                    textSize = 10.5f
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-                    setPadding(0, dp(2), 0, dp(8))
-                })
-                val btnRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                }
-                val bOpen = makeChip("فتح", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
-                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
-                }
-                bOpen.root.setOnClickListener { sheet.dismiss(); openPacsUrl(itemUrl, itemTitle) }
+            } else {
+                historyList.forEachIndexed { idx, (itemTitle, itemUrl, itemTime) ->
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = roundedBg(Palette.SURFACE_ALT, 14f, Palette.BORDER, 1)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(8) }
+                    }
+                    card.addView(TextView(this).apply {
+                        text = itemTitle.ifBlank { "رابط PACS" }
+                        setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                        textSize = 13f
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
+                    card.addView(TextView(this).apply {
+                        text = if (itemTime.isNotBlank()) "وقت الشير: $itemTime • $itemUrl" else itemUrl
+                        setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                        textSize = 10.5f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                        setPadding(0, dp(2), 0, dp(8))
+                    })
+                    val btnRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                    val bOpen = makeChip("فتح", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                        root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+                    }
+                    bOpen.root.setOnClickListener { sheet.dismiss(); openPacsUrl(itemUrl, itemTitle) }
 
-                val bCopy = makeChip("نسخ", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 11, 10.5f, 4, 6, 10f).apply {
-                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
-                }
-                bCopy.root.setOnClickListener {
-                    copyToClipboard("PACSShareLink", itemUrl)
-                    Toast.makeText(this@MainActivity, "تم نسخ الرابط", Toast.LENGTH_SHORT).show()
-                }
+                    val bCopy = makeChip("نسخ", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 11, 10.5f, 4, 6, 10f).apply {
+                        root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+                    }
+                    bCopy.root.setOnClickListener {
+                        copyToClipboard("PACSShareLink", itemUrl)
+                        Toast.makeText(this@MainActivity, "تم نسخ الرابط", Toast.LENGTH_SHORT).show()
+                    }
 
-                val bWa = makeChip("واتساب", Palette.TEAL_SOFT_BG, Palette.TEAL_SOFT_BORDER, Palette.TEAL_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
-                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = dp(4) }
-                }
-                bWa.root.setOnClickListener { sendViaWhatsApp("$itemTitle\n$itemUrl") }
+                    val bWa = makeChip("واتساب", Palette.TEAL_SOFT_BG, Palette.TEAL_SOFT_BORDER, Palette.TEAL_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                        root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply { marginEnd = dp(4) }
+                    }
+                    bWa.root.setOnClickListener { sendViaWhatsApp("$itemTitle\n$itemUrl") }
 
-                val bQr = makeChip("QR", Palette.PURPLE_SOFT_BG, Palette.PURPLE_SOFT_BORDER, Palette.PURPLE_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
-                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply { marginEnd = dp(4) }
-                }
-                bQr.root.setOnClickListener { showSimpleQrDialog(itemTitle.ifBlank { "رابط PACS" }, itemUrl) }
+                    val bQr = makeChip("QR", Palette.PURPLE_SOFT_BG, Palette.PURPLE_SOFT_BORDER, Palette.PURPLE_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                        root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply { marginEnd = dp(4) }
+                    }
+                    bQr.root.setOnClickListener { showSimpleQrDialog(itemTitle.ifBlank { "رابط PACS" }, itemUrl) }
 
-                val bDel = makeChip("حذف", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
-                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
-                }
-                bDel.root.setOnClickListener {
-                    removePacsShareHistoryAt(idx)
-                    sheet.dismiss()
-                    showKemSonicHubSheet()
-                }
+                    val bDel = makeChip("حذف", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 4, 6, 10f).apply {
+                        root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
+                    }
+                    bDel.root.setOnClickListener {
+                        removePacsShareHistoryAt(idx)
+                        renderHistory()
+                    }
 
-                btnRow.addView(bOpen.root)
-                btnRow.addView(bCopy.root)
-                btnRow.addView(bWa.root)
-                btnRow.addView(bQr.root)
-                btnRow.addView(bDel.root)
-                card.addView(btnRow)
-                box.addView(card)
+                    btnRow.addView(bOpen.root)
+                    btnRow.addView(bCopy.root)
+                    btnRow.addView(bWa.root)
+                    btnRow.addView(bQr.root)
+                    btnRow.addView(bDel.root)
+                    card.addView(btnRow)
+                    historyContainer.addView(card)
+                }
             }
         }
 
+        refreshHubHistoryAction = { runOnUiThread { renderHistory() } }
+        renderHistory()
         sheet.show()
     }
 
@@ -3233,6 +3251,7 @@ class MainActivity : AppCompatActivity() {
                 count++
             }
             prefs.edit().putString("pacs_share_history_json", newArr.toString()).apply()
+            refreshHubHistoryAction?.invoke()
         } catch (_: Exception) {}
     }
 
@@ -3533,13 +3552,19 @@ class MainActivity : AppCompatActivity() {
             trailingColor = Palette.GREEN_TEXT
         ) {
             val idVal = etId.text.toString().trim()
+            val nameVal = etName.text.toString().trim().ifBlank { caseObj?.patientName.orEmpty() }
             val (searchUrl, searchTitle) = buildSearchUrl()
             val targetUrl = if (idVal.isNotEmpty()) {
                 "https://pacs.omegascaneg.com/viewer/#/list?patientid=${Uri.encode(idVal)}"
             } else {
                 searchUrl
             }
-            val title = if (idVal.isNotEmpty()) "شير PACS — $idVal" else "شير $searchTitle"
+            val title = when {
+                nameVal.isNotEmpty() && idVal.isNotEmpty() -> "$nameVal • ID: $idVal"
+                nameVal.isNotEmpty() -> nameVal
+                idVal.isNotEmpty() -> "شير PACS — $idVal"
+                else -> "شير $searchTitle"
+            }
             runBackgroundPacsShare(targetUrl, title)
         })
 
@@ -3780,6 +3805,7 @@ class MainActivity : AppCompatActivity() {
         }
         mainHandler.postDelayed(timeoutRunnable, 60_000L)
 
+        var detectedPatientName = ""
         hiddenWeb.addJavascriptInterface(object {
             @android.webkit.JavascriptInterface
             fun onStep(msg: String, prog: Int) {
@@ -3787,18 +3813,31 @@ class MainActivity : AppCompatActivity() {
             }
 
             @android.webkit.JavascriptInterface
+            fun onPatientName(name: String) {
+                val cleaned = name.trim()
+                if (cleaned.length >= 2 && detectedPatientName.isEmpty()) {
+                    detectedPatientName = cleaned
+                }
+            }
+
+            @android.webkit.JavascriptInterface
             fun onShareUrl(url: String) {
                 if (url.isBlank() || !done.compareAndSet(false, true)) return
                 mainHandler.removeCallbacks(timeoutRunnable)
+                val finalTitle = if (detectedPatientName.isNotEmpty() && !title.contains(detectedPatientName, ignoreCase = true)) {
+                    "$detectedPatientName • $title"
+                } else {
+                    title
+                }
                 runOnUiThread {
                     cleanup()
                     prefs.edit().putString("last_pacs_share_link", url).apply()
-                    savePacsShareHistory(title, url)
+                    savePacsShareHistory(finalTitle, url)
                     copyToClipboard("PACSShareLink", url)
                     Toast.makeText(this@MainActivity, "✅ تم استخراج رابط الشير ونسخه", Toast.LENGTH_SHORT).show()
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "$title\n$url")
+                        putExtra(Intent.EXTRA_TEXT, "$finalTitle\n$url")
                     }
                     startActivity(Intent.createChooser(shareIntent, "مشاركة رابط الفحص"))
                 }
@@ -3888,6 +3927,14 @@ class MainActivity : AppCompatActivity() {
                 });
                 if(trs.length > 0){
                   const firstRow = trs[0];
+                  const tds = firstRow.querySelectorAll('td');
+                  for(const td of tds){
+                    const txt = (td.innerText || '').trim();
+                    if(txt.length >= 4 && !/^\d+$/.test(txt) && !/^\d{4}\/\d{2}\/\d{2}/.test(txt) && !/^(CT|MR|CR|DX|US|MG|OT)$/i.test(txt)){
+                      try{ BgShareBridge.onPatientName(txt); }catch(e){}
+                      break;
+                    }
+                  }
                   const cb = firstRow.querySelector('input[type=checkbox]');
                   if(cb && !cb.checked) realClick(cb);
                   const firstTd = firstRow.querySelector('td');
