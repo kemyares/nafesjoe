@@ -3644,18 +3644,22 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val statusTv = TextView(this).apply {
-            text = "⏳ جارٍ تحميل قائمة PACS..."
+            text = "⏳ جاري فتح قائمة PACS... (0ث)"
             setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val toggleBtn = makeChip("عرض الخلفية", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 10.5f, 8, 5, 10f).apply {
-            root.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+        val toggleBtn = makeChip("عرض", Palette.BLUE_SOFT_BG, Palette.BLUE_SOFT_BORDER, Palette.BLUE_TEXT, null, 11, 10.5f, 7, 5, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
         }
-        val closeBtn = makeChip("إلغاء", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 8, 5, 10f)
+        val fullBtn = makeChip("فتح كامل", Palette.TEAL_SOFT_BG, Palette.TEAL_SOFT_BORDER, Palette.TEAL_TEXT, null, 11, 10.5f, 7, 5, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) }
+        }
+        val closeBtn = makeChip("إيقاف", Palette.RED_SOFT_BG, Palette.RED_SOFT_BORDER, Palette.RED_TEXT, null, 11, 10.5f, 7, 5, 10f)
         topRow.addView(statusTv)
         topRow.addView(toggleBtn.root)
+        topRow.addView(fullBtn.root)
         topRow.addView(closeBtn.root)
         bannerRoot.addView(topRow)
 
@@ -3686,26 +3690,52 @@ class MainActivity : AppCompatActivity() {
         statusDialog.setContentView(wrapper)
 
         var bgVisible = false
+        var lastStepMsg = "⏳ جاري فتح قائمة PACS..."
+        val startMs = System.currentTimeMillis()
+        val tickRunnable = object : Runnable {
+            override fun run() {
+                if (done.get()) return
+                val sec = ((System.currentTimeMillis() - startMs) / 1000L).coerceAtLeast(0L)
+                statusTv.text = "$lastStepMsg (${sec}ث)"
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+        mainHandler.postDelayed(tickRunnable, 1000L)
+
         toggleBtn.root.setOnClickListener {
             bgVisible = !bgVisible
             hiddenWeb.visibility = if (bgVisible) View.VISIBLE else View.GONE
-            toggleBtn.label.text = if (bgVisible) "إخفاء الخلفية" else "عرض الخلفية"
+            toggleBtn.label.text = if (bgVisible) "إخفاء" else "عرض"
         }
 
         fun updateStep(msg: String, prog: Int) {
             runOnUiThread {
-                statusTv.text = msg
+                lastStepMsg = msg
+                val sec = ((System.currentTimeMillis() - startMs) / 1000L).coerceAtLeast(0L)
+                statusTv.text = "$msg (${sec}ث)"
                 progressBar.progress = prog
             }
         }
 
         fun cleanup() {
+            mainHandler.removeCallbacks(tickRunnable)
             runOnUiThread {
                 try {
                     if (statusDialog.isShowing) statusDialog.dismiss()
                     hiddenWeb.stopLoading()
                     hiddenWeb.destroy()
                 } catch (_: Exception) {}
+            }
+        }
+
+        fullBtn.root.setOnClickListener {
+            if (done.compareAndSet(false, true)) {
+                cleanup()
+                startActivity(Intent(this, ShareWebViewActivity::class.java).apply {
+                    putExtra("url", targetUrl)
+                    putExtra("title", title)
+                    putExtra("auto_share", true)
+                })
             }
         }
 
