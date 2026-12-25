@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "com.kemyares.nafis"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.kemyares.nafis"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 35
 
         val buildCode = project.findProperty("versionCode")?.toString()?.toIntOrNull() ?: 1
         versionCode = buildCode
