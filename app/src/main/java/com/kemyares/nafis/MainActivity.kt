@@ -2956,12 +2956,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var activeHubDialog: android.app.Dialog? = null
+
     private fun showKemSonicHubSheet() {
+        activeHubDialog?.dismiss()
         val sheet = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar).apply {
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             window?.statusBarColor = Color.parseColor(bgHex)
             window?.navigationBarColor = Color.parseColor(bgHex)
         }
+        activeHubDialog = sheet
+        sheet.setOnDismissListener { if (activeHubDialog === sheet) activeHubDialog = null }
         val pageRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -3482,6 +3487,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             val (url, title) = buildSearchUrl()
             sheet.dismiss()
+            activeHubDialog?.dismiss()
             openPacsUrl(url, title)
         })
 
@@ -3496,6 +3502,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "اكتب كود المريض أولاً", Toast.LENGTH_SHORT).show()
             } else {
                 sheet.dismiss()
+                activeHubDialog?.dismiss()
                 openPacsUrl(
                     "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(idVal)}",
                     "PACS — $idVal"
