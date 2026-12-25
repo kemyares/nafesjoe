@@ -340,9 +340,125 @@ object ProTools {
         }
     }
 
+    fun shareReportAsPdf(ctx: Context, title: String, subtitle: String, reportText: String) {
+        try {
+            val pdf = android.graphics.pdf.PdfDocument()
+            val pageWidth = 595
+            val pageHeight = 842
+            val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+            var page = pdf.startPage(pageInfo)
+            var canvas = page.canvas
+
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") }
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 88f, headerPaint)
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 20f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#94A3B8")
+                textSize = 12f
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText(title, pageWidth - 28f, 40f, titlePaint)
+            canvas.drawText(subtitle, pageWidth - 28f, 64f, subPaint)
+
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 12.5f
+                textAlign = Paint.Align.RIGHT
+            }
+            val cleanLines = reportText.replace("*", "").split("\n")
+            var y = 120f
+            for (line in cleanLines) {
+                if (y > pageHeight - 50f) {
+                    pdf.finishPage(page)
+                    val nextInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pdf.pages.size + 1).create()
+                    page = pdf.startPage(nextInfo)
+                    canvas = page.canvas
+                    y = 48f
+                }
+                canvas.drawText(line, pageWidth - 28f, y, bodyPaint)
+                y += 20f
+            }
+
+            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#64748B")
+                textSize = 10f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Nafis Monitor • Radiology Department", pageWidth / 2f, pageHeight - 24f, footerPaint)
+            pdf.finishPage(page)
+
+            val dir = File(ctx.cacheDir, "reports").apply { mkdirs() }
+            val outFile = File(dir, "nafis_report_${System.currentTimeMillis()}.pdf")
+            FileOutputStream(outFile).use { fos -> pdf.writeTo(fos) }
+            pdf.close()
+
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(shareIntent, "مشاركة تقرير الشيفت (PDF)"))
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "خطأ في إنشاء ملف PDF: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     // --- 3. رسوم بيانية بسيطة للأجهزة وأوقات الذروة ---
     fun showAnalyticsChartsSheet(ctx: Context, prefs: SharedPreferences, todayCases: List<RadiationCase>) {
-        val (dialog, box) = createSheet(ctx, "رسوم بيانية — الأجهزة وأيام الذروة", "تحليل توزيع الأجهزة اليوم وأكتر أيام الأسبوع زحمة")
+        val (dialog, box) = createSheet(ctx, "رسوم بيانية — الأجهزة وأيام الذروة", "تحليل توزيع الأجهزة اليوم ومقارنة الأيام وتوقع نهاية الشيفت")
+
+        // قسم 0: مقارنة اليوم مقابل أمس والأسبوع الماضي + توقع نهاية الشيفت
+        val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
+        val todayCal = java.util.Calendar.getInstance()
+        val yestCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+        val weekCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -7) }
+        val todayKey = "daily_total_${fmt.format(todayCal.time)}"
+        val yestKey = "daily_total_${fmt.format(yestCal.time)}"
+        val weekKey = "daily_total_${fmt.format(weekCal.time)}"
+
+        val todayTotal = todayCases.count { !it.isContrastAmpoule }
+        prefs.edit().putInt(todayKey, todayTotal).apply()
+        val yestTotal = prefs.getInt(yestKey, -1)
+        val weekTotal = prefs.getInt(weekKey, -1)
+
+        val hourNow = todayCal.get(java.util.Calendar.HOUR_OF_DAY).coerceAtLeast(1)
+        val startH = prefs.getInt("shift_start_hour", 8)
+        val endH = prefs.getInt("shift_end_hour", 20)
+        val shiftDuration = if (endH > startH) (endH - startH) else (24 - startH + endH)
+        val elapsedHours = (hourNow - startH).coerceIn(1, shiftDuration.coerceAtLeast(1))
+        val projected = ((todayTotal.toFloat() / elapsedHours) * shiftDuration).toInt().coerceAtLeast(todayTotal)
+
+        val compareCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 12)
+            }
+        }
+        compareCard.addView(TextView(ctx).apply {
+            text = "📈 مقارنة اليوم وتوقع نهاية الشيفت"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(ctx, 6))
+        })
+        compareCard.addView(TextView(ctx).apply {
+            val yestTxt = if (yestTotal >= 0) "$yestTotal حالة" else "لا توجد بيانات"
+            val weekTxt = if (weekTotal >= 0) "$weekTotal حالة" else "لا توجد بيانات"
+            text = "• اليوم: $todayTotal حالة\n• أمس: $yestTxt\n• نفس اليوم الأسبوع الماضي: $weekTxt\n• التوقّع لنهاية الشيفت: ~$projected حالة"
+            setTextColor(Color.parseColor("#F0F6FC"))
+            textSize = 12f
+            setLineSpacing(dp(ctx, 3).toFloat(), 1f)
+        })
+        box.addView(compareCard)
 
         // قسم 1: توزيع أجهزة اليوم
         box.addView(TextView(ctx).apply {

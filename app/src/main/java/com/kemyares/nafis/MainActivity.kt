@@ -2883,6 +2883,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(5) }
             setOnClickListener { ProTools.shareReportAsCsv(this@MainActivity, selectedDateStr(), allCases) }
         })
+        btnRow.addView(makeChip("PDF", Palette.RED, null, "#FFFFFF", "report", 12, 11f, 4, 10, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply { marginEnd = dp(5) }
+            setOnClickListener { ProTools.shareReportAsPdf(this@MainActivity, "تقرير حالات الأشعة", "${selectedDateStr()} • $statusLabel", buildReportText()) }
+        })
         btnRow.addView(makeChip("نسخ", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, "copy", 12, 11.5f, 5, 10, 9f).root.apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f).apply { marginEnd = dp(5) }
             setOnClickListener { copyToClipboard("ShiftReport", buildReportText()); Toast.makeText(this@MainActivity, "تم نسخ التقرير", Toast.LENGTH_SHORT).show() }
