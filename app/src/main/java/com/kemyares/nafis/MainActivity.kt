@@ -3019,7 +3019,6 @@ class MainActivity : AppCompatActivity() {
             trailingBg = Palette.BLUE_SOFT_BG,
             trailingColor = Palette.BLUE_TEXT
         ) {
-            sheet.dismiss()
             showCustomPacsSearchSheet()
         })
 
