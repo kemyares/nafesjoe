@@ -1661,6 +1661,20 @@ class MainActivity : AppCompatActivity() {
             trailingColor = if (liveShift) Palette.GREEN_TEXT else Palette.TEXT_SECONDARY
         ) { toggleLiveShift(!liveShift); dialog.dismiss() })
 
+        val schedEnabled = prefs.getBoolean("shift_schedule_enabled", false)
+        val sStart = prefs.getInt("shift_start_hour", 8)
+        val sEnd = prefs.getInt("shift_end_hour", 20)
+        container.addView(makeSheetOptionRow(
+            "جدولة مواعيد الشيفت", "عدم إزعاج تلقائي خارج مواعيد شيفتك", iconKind = "calendar",
+            iconColor = if (schedEnabled) Palette.TEAL_TEXT else Palette.TEXT_SECONDARY,
+            trailingText = if (schedEnabled) "$sStart:00 - $sEnd:00" else "متوقف",
+            trailingBg = if (schedEnabled) Palette.TEAL_SOFT_BG else Palette.SURFACE_ELEV,
+            trailingColor = if (schedEnabled) Palette.TEAL_TEXT else Palette.TEXT_SECONDARY
+        ) {
+            dialog.dismiss()
+            showShiftScheduleSheet()
+        })
+
         container.addView(makeSheetOptionRow(
             "التنبيهات في الخلفية", "إيقاف أو تشغيل إشعارات الحالات الجديدة", iconKind = "bell",
             iconColor = if (notifEnabled) Palette.BLUE_TEXT else Palette.TEXT_MUTED,
