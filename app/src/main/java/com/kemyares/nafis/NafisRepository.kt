@@ -1,7 +1,11 @@
 package com.kemyares.nafis
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,9 +33,11 @@ data class CaseDetails(
 
 class NafisRepository(private val cookieProvider: () -> String) {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val detailsCache = ConcurrentHashMap<String, CaseDetails>()
@@ -73,11 +79,8 @@ class NafisRepository(private val cookieProvider: () -> String) {
         if (cookie.isBlank()) throw SessionExpiredException()
 
         val encodedName = URLEncoder.encode(nameQuery, "UTF-8")
-        val allCases = mutableListOf<RadiationCase>()
-        var page = 1
-        var totalPages = 1
 
-        while (page <= totalPages) {
+        fun fetchPage(page: Int): Pair<List<RadiationCase>, Int> {
             val url = "https://omega.alnafis.com/his/search_patient_radiation/" +
                     "?page=$page&initial_again=true&category=$category&status=$status" +
                     "&to_date=$dateStr&from_date=$dateStr&to_time=&from_time=&name=$encodedName" +
@@ -95,17 +98,28 @@ class NafisRepository(private val cookieProvider: () -> String) {
                 if (isLoginRedirectOrStatus(response.code, finalUrl)) {
                     throw SessionExpiredException()
                 }
-                if (!response.isSuccessful) return@withContext allCases
+                if (!response.isSuccessful) return emptyList<RadiationCase>() to 1
                 val html = response.body?.string().orEmpty()
                 if (isLoginHtml(html)) {
                     throw SessionExpiredException()
                 }
                 val result = NafisParser.parse(html)
-                allCases.addAll(result.cases)
-                totalPages = result.totalPages
-                page++
+                return result.cases to result.totalPages
             }
         }
+
+        val (firstCases, totalPages) = fetchPage(1)
+        if (totalPages <= 1) return@withContext firstCases
+
+        val remainingCases = coroutineScope {
+            (2..totalPages).map { p ->
+                async(Dispatchers.IO) { fetchPage(p).first }
+            }.awaitAll().flatten()
+        }
+
+        val allCases = ArrayList<RadiationCase>(firstCases.size + remainingCases.size)
+        allCases.addAll(firstCases)
+        allCases.addAll(remainingCases)
         allCases
     }
 
