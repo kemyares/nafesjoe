@@ -580,6 +580,10 @@ object BonusManager {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 5) }
                 setOnClickListener { ProTools.shareReportAsImage(ctx, "ملخص البونص الشهري", curMonthKey, fullMsg) }
             })
+            btnRow.addView(makeBtn(ctx, "📄 PDF", "#DC2626", null, "#FFFFFF", 12f, 6, 9, 9f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(ctx, 5) }
+                setOnClickListener { ProTools.shareReportAsPdf(ctx, "ملخص البونص الشهري", curMonthKey, fullMsg) }
+            })
             btnRow.addView(makeBtn(ctx, "نسخ", BG_ALT, BORDER, TEXT_PRIMARY, 12f, 6, 9, 9f).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f)
                 setOnClickListener { onCopy(fullMsg); Toast.makeText(ctx, "تم نسخ ملخص البونص", Toast.LENGTH_SHORT).show() }

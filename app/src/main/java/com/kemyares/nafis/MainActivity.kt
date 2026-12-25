@@ -2095,6 +2095,49 @@ class MainActivity : AppCompatActivity() {
             }, endH, 0, false).show()
         })
 
+        val curDelayMin = prefs.getInt("delay_warn_red_min", 45)
+        container.addView(TextView(this).apply {
+            text = "وقت تنبيه الحالات المتأخرة (أحمر)"
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(6))
+        })
+        val delayRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        listOf(20, 30, 45, 60).forEachIndexed { idx, mins ->
+            val active = curDelayMin == mins
+            val chip = makeChip(
+                "$mins د",
+                if (active) Palette.RED else Palette.SURFACE_ELEV,
+                if (active) Palette.RED_SOFT_BORDER else Palette.BORDER,
+                if (active) "#FFFFFF" else Palette.TEXT_SECONDARY,
+                null, 12, 11f, 6, 7, 10f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 3) marginEnd = dp(5)
+                }
+            }
+            chip.root.setOnClickListener {
+                val amber = (mins - 15).coerceAtLeast(10)
+                prefs.edit()
+                    .putInt("delay_warn_red_min", mins)
+                    .putInt("delay_warn_amber_min", amber)
+                    .apply()
+                Toast.makeText(this, "تم ضبط تنبيه التأخير على $mins دقيقة", Toast.LENGTH_SHORT).show()
+                renderCases()
+                dialog.dismiss()
+                showShiftScheduleSheet()
+            }
+            delayRow.addView(chip.root)
+        }
+        container.addView(delayRow)
+
         container.addView(TextView(this).apply {
             text = "قوالب سريعة"
             setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
@@ -3100,8 +3143,10 @@ class MainActivity : AppCompatActivity() {
                     .minOrNull()
                     ?.let { ((nowMs - it) / 60_000L).coerceAtLeast(0L) } ?: 0L
             } else 0L
-            val isDelayedRed = maxWaitMin >= 45L
-            val isDelayedAmber = maxWaitMin in 30L..44L
+            val warnRedMin = prefs.getInt("delay_warn_red_min", 45).toLong()
+            val warnAmberMin = prefs.getInt("delay_warn_amber_min", 30).toLong().coerceAtMost((warnRedMin - 1L).coerceAtLeast(1L))
+            val isDelayedRed = maxWaitMin >= warnRedMin
+            val isDelayedAmber = maxWaitMin in warnAmberMin until warnRedMin
             val distinctModalities = allModalitiesByPatient[patientId].orEmpty()
 
             val cardBg = when { hasEmergency || isDelayedRed -> Palette.RED_SOFT_BG; hasContrast || isDelayedAmber -> Palette.AMBER_SOFT_BG; isPinned -> Palette.PIN_BG; else -> surfaceHex }
