@@ -2872,7 +2872,21 @@ class MainActivity : AppCompatActivity() {
             }
             header.addView(nameCol); header.addView(pinBtn); header.addView(pacsChip); card.addView(header)
 
-            if (isCompact) { casesContainer.addView(cardOuter); continue }
+            if (isCompact) {
+                val compactExams = patientCases.map { it.examName.trim() }.filter { it.isNotBlank() }.distinct().joinToString(" • ")
+                if (compactExams.isNotEmpty()) {
+                    card.addView(TextView(this).apply {
+                        text = compactExams
+                        setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                        textSize = 11.5f
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                }
+                casesContainer.addView(cardOuter)
+                continue
+            }
 
             if (isPinned) {
                 card.addView(LinearLayout(this).apply {
