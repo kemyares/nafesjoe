@@ -2527,6 +2527,25 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "تم نسخ النسخة الاحتياطية للحافظة", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         })
+        container.addView(makeSheetOptionRow("مزامنة بـ QR (لهاتف آخر)", "اعرض رمز QR للإعدادات والدبابيس لمسحه من تليفون ثانٍ", iconKind = "info", iconColor = Palette.PURPLE_TEXT) {
+            val obj = JSONObject().apply {
+                put("notify_modality", prefs.getString("notify_modality", "ALL"))
+                put("notifications_enabled", prefs.getBoolean("notifications_enabled", true))
+                put("internal_pacs", prefs.getBoolean("internal_pacs", true))
+                put("app_theme", prefs.getString("app_theme", "MIDNIGHT"))
+                put("app_corner_style", prefs.getString("app_corner_style", "NORMAL"))
+                put("app_accent_color", prefs.getString("app_accent_color", "CYAN"))
+                put("widget_style", prefs.getString("widget_style", "GLASS"))
+                put("widget_font_size", prefs.getString("widget_font_size", "NORMAL"))
+                put("compact_mode", prefs.getBoolean("compact_mode", false))
+                put("shift_schedule_enabled", prefs.getBoolean("shift_schedule_enabled", false))
+                put("shift_start_hour", prefs.getInt("shift_start_hour", 8))
+                put("shift_end_hour", prefs.getInt("shift_end_hour", 20))
+                put("wa_template", prefs.getString("wa_template", "MEDICAL"))
+            }
+            dialog.dismiss()
+            showSimpleQrDialog("مزامنة إعدادات Nafis Monitor", obj.toString())
+        })
         container.addView(makeSheetOptionRow("استعادة من كود (استيراد)", "الصق كود النسخة الاحتياطية هنا", iconKind = "refresh", iconColor = Palette.BLUE_TEXT) {
             dialog.dismiss()
             val input = EditText(this).apply { hint = "الصق كود الـ JSON هنا..."; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); background = roundedBg(Palette.SURFACE_ALT, 8f, Palette.BORDER, 1); setPadding(dp(10), dp(10), dp(10), dp(10)) }

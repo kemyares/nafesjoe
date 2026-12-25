@@ -312,6 +312,34 @@ object ProTools {
         }
     }
 
+    fun shareReportAsCsv(ctx: Context, dateStr: String, cases: List<RadiationCase>) {
+        try {
+            val sb = StringBuilder()
+            // UTF-8 BOM so Microsoft Excel renders Arabic text correctly
+            sb.append('\uFEFF')
+            sb.appendLine("Order ID,Patient ID,Patient Name,Modality,Exam Name,Contrast,Emergency,3D")
+            for (c in cases) {
+                val safeName = c.patientName.replace("\"", "\"\"")
+                val safeExam = c.examName.replace("\"", "\"\"")
+                sb.appendLine("\"${c.orderId}\",\"${c.patientId}\",\"$safeName\",\"${c.modality}\",\"$safeExam\",\"${if (c.isContrast) "Yes" else "No"}\",\"${if (c.isEmergency) "Yes" else "No"}\",\"${if (c.is3D) "Yes" else "No"}\"")
+            }
+            val dir = File(ctx.cacheDir, "reports").apply { mkdirs() }
+            val safeDate = dateStr.replace("/", "-")
+            val outFile = File(dir, "nafis_report_$safeDate.csv")
+            outFile.writeText(sb.toString(), Charsets.UTF_8)
+
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(shareIntent, "تصدير تقرير الشيفت (Excel / CSV)"))
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "خطأ في إنشاء ملف Excel/CSV: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     // --- 3. رسوم بيانية بسيطة للأجهزة وأوقات الذروة ---
     fun showAnalyticsChartsSheet(ctx: Context, prefs: SharedPreferences, todayCases: List<RadiationCase>) {
         val (dialog, box) = createSheet(ctx, "رسوم بيانية — الأجهزة وأيام الذروة", "تحليل توزيع الأجهزة اليوم وأكتر أيام الأسبوع زحمة")
