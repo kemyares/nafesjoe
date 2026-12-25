@@ -1688,6 +1688,24 @@ class MainActivity : AppCompatActivity() {
             showThemePickerSheet()
         })
 
+        val curWidgetStyle = prefs.getString("widget_style", "GLASS") ?: "GLASS"
+        val curWidgetLabel = when (curWidgetStyle) {
+            "AMOLED" -> "AMOLED"
+            "EMERALD" -> "زمردي"
+            "SOLID" -> "داكن"
+            else -> "Glass"
+        }
+        container.addView(makeSheetOptionRow(
+            "شكل ولون الويدجت (Glass / ألوان)", "تحكم في شفافية ولون الويدجت على الشاشة الرئيسية", iconKind = "pacs",
+            iconColor = Palette.TEAL_TEXT,
+            trailingText = curWidgetLabel,
+            trailingBg = Palette.TEAL_SOFT_BG,
+            trailingColor = Palette.TEAL_TEXT
+        ) {
+            dialog.dismiss()
+            showWidgetStyleSheet()
+        })
+
         container.addView(makeSheetOptionRow(
             "نسخ احتياطي واستعادة (Backup)", "حفظ أو استرجاع الدبابيس والإعدادات والقوالب والبونص", iconKind = "copy",
             iconColor = Palette.BLUE_TEXT, trailingText = "فتح"
@@ -1730,6 +1748,37 @@ class MainActivity : AppCompatActivity() {
                     .apply()
                 dialog.dismiss()
                 recreate()
+            })
+        }
+        dialog.show()
+    }
+
+    private fun showWidgetStyleSheet() {
+        val cur = prefs.getString("widget_style", "GLASS") ?: "GLASS"
+        val (dialog, container) = createBottomSheet("شكل ولون الويدجت", "يتطبق فوراً على كل الويدجتات على الشاشة الرئيسية")
+        val styles = listOf(
+            Triple("GLASS", "زجاجي شفاف (Liquid Glass)", "خلفية شفافة أنيقة مع إطار مضيء"),
+            Triple("AMOLED", "أسود صافي (AMOLED Glass)", "أسود عميق مريح للبطارية والعين"),
+            Triple("EMERALD", "زمردي زجاجي (Emerald Glass)", "أخضر داكن شفاف بإطار زمردي"),
+            Triple("SOLID", "داكن كلاسيكي (Midnight Solid)", "خلفية معتمة هادئة")
+        )
+        styles.forEach { (key, title, desc) ->
+            container.addView(makeSheetOptionRow(
+                title = title,
+                subtitle = desc,
+                selected = cur == key,
+                iconKind = "pacs",
+                iconColor = when (key) {
+                    "EMERALD" -> Palette.GREEN_TEXT
+                    "AMOLED" -> Palette.TEXT_PRIMARY
+                    "SOLID" -> Palette.BLUE_TEXT
+                    else -> Palette.TEAL_TEXT
+                }
+            ) {
+                prefs.edit().putString("widget_style", key).apply()
+                NafisWidgetProvider.refreshAll(this)
+                Toast.makeText(this, "تم تحديث شكل الويدجت", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
             })
         }
         dialog.show()

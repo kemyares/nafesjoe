@@ -3,45 +3,44 @@
     android:id="@+id/widget_actions_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
+    android:background="@drawable/widget_bg_glass"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="13dp">
 
-    <LinearLayout
+    <TextView
+        android:id="@+id/widget_actions_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widget_actions_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Nafis • Kem Sonic"
-            android:textColor="#F8FAFC"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_actions_updated"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="مباشر"
-            android:textColor="#94A3B8"
-            android:textSize="10sp" />
-    </LinearLayout>
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Nafis • Kem Sonic"
+        android:textColor="#F8FAFC"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_actions_counts"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:layout_marginBottom="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
         android:text="فحوصات: -- | CT: -- | MRI: -- | CR: --"
         android:textColor="#38BDF8"
         android:textSize="11.5sp"
         android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_actions_updated"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="تحديث تلقائي"
+        android:textColor="#CBD5E1"
+        android:textSize="10sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -52,9 +51,9 @@
             android:id="@+id/btn_w_today"
             android:layout_width="0dp"
             android:layout_height="34dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
-            android:background="#1D293B"
+            android:background="@drawable/widget_btn_glass"
             android:gravity="center"
             android:text="اليوم"
             android:textColor="#2DD4BF"
@@ -65,9 +64,9 @@
             android:id="@+id/btn_w_ct"
             android:layout_width="0dp"
             android:layout_height="34dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
-            android:background="#1D293B"
+            android:background="@drawable/widget_btn_glass"
             android:gravity="center"
             android:text="CT"
             android:textColor="#38BDF8"
@@ -78,9 +77,9 @@
             android:id="@+id/btn_w_mr"
             android:layout_width="0dp"
             android:layout_height="34dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
-            android:background="#1D293B"
+            android:background="@drawable/widget_btn_glass"
             android:gravity="center"
             android:text="MR"
             android:textColor="#C4B5FD"
@@ -92,7 +91,7 @@
             android:layout_width="0dp"
             android:layout_height="34dp"
             android:layout_weight="1"
-            android:background="#2563EB"
+            android:background="@drawable/widget_btn_accent"
             android:gravity="center"
             android:text="Nafis"
             android:textColor="#FFFFFF"

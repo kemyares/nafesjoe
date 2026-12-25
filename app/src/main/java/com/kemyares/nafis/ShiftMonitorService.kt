@@ -55,7 +55,7 @@ class ShiftMonitorService : Service() {
         val stopPi = PendingIntent.getBroadcast(this, 9992, stopIntent, piFlags)
 
         val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notif_nafis)
             .setContentTitle("Nafis Monitor — وضع الشيفت شغال")
             .setContentText("يتم فحص الحالات الجديدة كل دقيقة")
             .setContentIntent(openAppPi)

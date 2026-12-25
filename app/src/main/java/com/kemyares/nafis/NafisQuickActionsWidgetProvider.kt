@@ -41,7 +41,16 @@ class NafisQuickActionsWidgetProvider : AppWidgetProvider() {
             val summary = prefs.getString("widget_summary", "فحوصات: -- | CT: -- | MRI: -- | CR: --").orEmpty()
             val updated = prefs.getString("widget_updated", "اضغط للتحديث").orEmpty()
 
+            val style = prefs.getString("widget_style", "GLASS") ?: "GLASS"
+            val bgRes = when (style) {
+                "AMOLED" -> R.drawable.widget_bg_amoled
+                "EMERALD" -> R.drawable.widget_bg_emerald
+                "SOLID" -> R.drawable.widget_bg
+                else -> R.drawable.widget_bg_glass
+            }
+
             val views = RemoteViews(context.packageName, R.layout.widget_nafis_actions)
+            views.setInt(R.id.widget_actions_root, "setBackgroundResource", bgRes)
             views.setTextViewText(R.id.widget_actions_counts, summary)
             views.setTextViewText(R.id.widget_actions_updated, updated)
 

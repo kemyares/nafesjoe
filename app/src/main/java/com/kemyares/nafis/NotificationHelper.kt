@@ -69,7 +69,7 @@ object NotificationHelper {
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notif_nafis)
             .setContentTitle("حالة جديدة $tagText - ${case.patientId}")
             .setContentText("${case.patientName}\n${case.examName}")
             .setStyle(NotificationCompat.BigTextStyle().bigText("${case.patientName}\n${case.examName}"))
@@ -100,7 +100,7 @@ object NotificationHelper {
         val loginPi = PendingIntent.getActivity(context, SESSION_NOTIF_ID, loginIntent, piFlags())
 
         val notification = NotificationCompat.Builder(context, CHANNEL_SESSION)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_notif_nafis)
             .setContentTitle("انتهت جلسة النفيس")
             .setContentText("اضغط هنا لإعادة تسجيل الدخول واستمرار متابعة الحالات")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
