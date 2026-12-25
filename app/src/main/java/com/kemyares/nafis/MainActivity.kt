@@ -140,7 +140,20 @@ class MainActivity : AppCompatActivity() {
             "OCEAN" -> "محيطي"
             "VIOLET" -> "بنفسجي"
             "AMBER" -> "كهرماني"
+            "ROSE" -> "وردي"
+            "SLATE" -> "رمادي"
+            "CYBER" -> "سايبر"
             else -> "ليلي"
+        }
+
+    private val currentCornerStyle: String
+        get() = prefs.getString("app_corner_style", "NORMAL") ?: "NORMAL"
+
+    private val currentCornerBonus: Float
+        get() = when (currentCornerStyle) {
+            "SHARP" -> -4f
+            "ROUND" -> 6f
+            else -> 0f
         }
 
     private val bgHex: String
@@ -151,6 +164,9 @@ class MainActivity : AppCompatActivity() {
             "OCEAN" -> "#06111F"
             "VIOLET" -> "#0D0917"
             "AMBER" -> "#140F06"
+            "ROSE" -> "#17090F"
+            "SLATE" -> "#10141A"
+            "CYBER" -> "#050A14"
             else -> Palette.BG_DARK
         }
 
@@ -162,6 +178,9 @@ class MainActivity : AppCompatActivity() {
             "OCEAN" -> "#0D1E33"
             "VIOLET" -> "#19122B"
             "AMBER" -> "#221A0C"
+            "ROSE" -> "#26121A"
+            "SLATE" -> "#1A2029"
+            "CYBER" -> "#0D1829"
             else -> Palette.SURFACE_DARK
         }
 
@@ -1129,7 +1148,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             strokeHex
         }
-        val resolvedRadius = if (isGlassTheme && radiusDp >= 8f) radiusDp + 4f else radiusDp
+        val baseRadius = if (isGlassTheme && radiusDp >= 8f) radiusDp + 4f else radiusDp
+        val resolvedRadius = if (radiusDp > 0f) (baseRadius + currentCornerBonus).coerceAtLeast(2f) else 0f
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(resolvedRadius)
@@ -1678,7 +1698,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         container.addView(makeSheetOptionRow(
-            "ثيم ومظهر التطبيق", "اختر من بين 7 ثيمات احترافية", iconKind = "gear",
+            "ثيم ومظهر التطبيق", "اختر من بين 10 ثيمات + شكل حواف الكروت", iconKind = "gear",
             iconColor = Palette.PURPLE_TEXT,
             trailingText = currentThemeLabel,
             trailingBg = Palette.PURPLE_SOFT_BG,
@@ -1715,7 +1735,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showThemePickerSheet() {
-        val (dialog, container) = createBottomSheet("ثيم ومظهر التطبيق", "7 ثيمات — يتغير اللون فوراً ويُحفظ تلقائياً")
+        val (dialog, container) = createBottomSheet("ثيم ومظهر التطبيق", "10 ثيمات + شكل الحواف — يتطبق فوراً ويُحفظ تلقائياً")
+
+        container.addView(TextView(this).apply {
+            text = "شكل حواف الكروت والأزرار"
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        val cornerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        listOf("SHARP" to "حاد", "NORMAL" to "ناعم", "ROUND" to "دائري").forEachIndexed { idx, (ckey, clabel) ->
+            val active = currentCornerStyle == ckey
+            val chip = makeChip(
+                clabel,
+                if (active) Palette.BLUE else Palette.SURFACE_ELEV,
+                if (active) Palette.BLUE_SOFT_BORDER else Palette.BORDER,
+                if (active) "#FFFFFF" else Palette.TEXT_SECONDARY,
+                null, 12, 11.5f, 8, 8, 12f
+            ).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < 2) marginEnd = dp(6)
+                }
+            }
+            chip.root.setOnClickListener {
+                prefs.edit().putString("app_corner_style", ckey).apply()
+                dialog.dismiss()
+                recreate()
+            }
+            cornerRow.addView(chip.root)
+        }
+        container.addView(cornerRow)
+
         val themes = listOf(
             Triple("GLASS", "الزجاجي الأسود (Liquid Glass)", "تأثير شفافية وإطارات لامعة مستوحى من Apple و Oppo"),
             Triple("MIDNIGHT", "الليلي الكحلي (Midnight Slate)", "ثيم طبي هادئ وعصري #0A0F18"),
@@ -1723,7 +1780,10 @@ class MainActivity : AppCompatActivity() {
             Triple("EMERALD", "الزمردي الداكن (Emerald Night)", "أخضر داكن مريح للعين #071412"),
             Triple("OCEAN", "المحيطي العميق (Deep Ocean)", "أزرق عميق عالي التباين #06111F"),
             Triple("VIOLET", "البنفسجي الملكي (Royal Violet)", "بنفسجي ليلي فخم #0D0917"),
-            Triple("AMBER", "الكهرماني الدافئ (Warm Amber)", "مريح للقراءة الليلية #140F06")
+            Triple("AMBER", "الكهرماني الدافئ (Warm Amber)", "مريح للقراءة الليلية #140F06"),
+            Triple("ROSE", "الوردي الداكن (Midnight Rose)", "درجة نبيتي هادئة وأنيقة #17090F"),
+            Triple("SLATE", "الرمادي المعدني (Graphite Slate)", "رمادي احترافي متوازن #10141A"),
+            Triple("CYBER", "السايبر الأزرق (Cyber Dark)", "أزرق نيون داكن عصري #050A14")
         )
         themes.forEach { (key, title, desc) ->
             val selected = currentThemeKey == key
@@ -1738,6 +1798,9 @@ class MainActivity : AppCompatActivity() {
                     "OCEAN" -> Palette.BLUE_TEXT
                     "VIOLET" -> Palette.PURPLE_TEXT
                     "AMBER" -> Palette.AMBER_TEXT
+                    "ROSE" -> Palette.RED_TEXT
+                    "SLATE" -> Palette.TEXT_SECONDARY
+                    "CYBER" -> Palette.BLUE_TEXT
                     "AMOLED" -> Palette.TEXT_PRIMARY
                     else -> Palette.BLUE_TEXT
                 }
