@@ -1971,6 +1971,52 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun showShiftScheduleSheet() {
+        val enabled = prefs.getBoolean("shift_schedule_enabled", false)
+        var startH = prefs.getInt("shift_start_hour", 8)
+        var endH = prefs.getInt("shift_end_hour", 20)
+        val (dialog, container) = createBottomSheet("جدولة مواعيد الشيفت", "تتوقف التنبيهات تلقائياً خارج المواعيد المحددة")
+
+        container.addView(makeSheetOptionRow(
+            "تفعيل الجدولة (عدم الإزعاج)",
+            if (enabled) "مفعّلة الآن ($startH:00 → $endH:00)" else "متوقفة (التنبيهات شغالة طول اليوم)",
+            selected = enabled,
+            iconKind = "bell",
+            iconColor = if (enabled) Palette.GREEN_TEXT else Palette.TEXT_SECONDARY,
+            trailingText = if (enabled) "مفعّل" else "متوقف"
+        ) {
+            prefs.edit().putBoolean("shift_schedule_enabled", !enabled).apply()
+            dialog.dismiss()
+            showShiftScheduleSheet()
+        })
+
+        val presets = listOf(
+            Triple(8, 16, "شيفت صباحي (8 ص – 4 م)"),
+            Triple(8, 20, "شيفت طويل (8 ص – 8 م)"),
+            Triple(16, 0, "شيفت مسائي (4 م – 12 ص)"),
+            Triple(20, 8, "شيفت ليلي (8 م – 8 ص)")
+        )
+        presets.forEach { (st, en, label) ->
+            val sel = startH == st && endH == en
+            container.addView(makeSheetOptionRow(
+                title = label,
+                selected = sel,
+                iconKind = "calendar",
+                iconColor = if (sel) Palette.TEAL_TEXT else Palette.TEXT_SECONDARY
+            ) {
+                startH = st; endH = en
+                prefs.edit()
+                    .putBoolean("shift_schedule_enabled", true)
+                    .putInt("shift_start_hour", st)
+                    .putInt("shift_end_hour", en)
+                    .apply()
+                Toast.makeText(this, "تم حفظ الموعد: $label", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            })
+        }
+        dialog.show()
+    }
+
     private fun showListPreferencesSheet() {
         val (dialog, container) = createBottomSheet("أدوات القائمة والترتيب", "فعّل أو أوقف كل ميزة على مزاجك بدون ما تأثر على شكل التطبيق")
 
@@ -2908,11 +2954,19 @@ class MainActivity : AppCompatActivity() {
             val first = patientCases.first(); val pinReason = pinnedMap[patientId]; val isPinned = pinReason != null
             val hasContrast = patientCases.any { it.isContrast }; val hasEmergency = patientCases.any { it.isEmergency }
             val hasNewCase = patientCases.any { newlyArrivedOrderIds.contains(it.orderId) }
+            val maxWaitMin = if (currentStatus == 2) {
+                val nowMs = System.currentTimeMillis()
+                patientCases.mapNotNull { firstSeenMap[it.orderId] }
+                    .minOrNull()
+                    ?.let { ((nowMs - it) / 60_000L).coerceAtLeast(0L) } ?: 0L
+            } else 0L
+            val isDelayedRed = maxWaitMin >= 45L
+            val isDelayedAmber = maxWaitMin in 30L..44L
             val distinctModalities = allModalitiesByPatient[patientId].orEmpty()
 
-            val cardBg = when { hasEmergency -> Palette.RED_SOFT_BG; hasContrast -> Palette.AMBER_SOFT_BG; isPinned -> Palette.PIN_BG; else -> surfaceHex }
-            val cardBorder = when { hasEmergency -> Palette.RED_SOFT_BORDER; hasNewCase -> Palette.GREEN; hasContrast -> Palette.AMBER_SOFT_BORDER; isPinned -> Palette.PIN_BORDER; else -> Palette.BORDER }
-            val accentStripe = when { hasEmergency -> Palette.RED; hasNewCase -> Palette.GREEN_TEXT; hasContrast -> Palette.AMBER; isPinned -> Palette.PIN_BORDER; else -> Palette.BLUE }
+            val cardBg = when { hasEmergency || isDelayedRed -> Palette.RED_SOFT_BG; hasContrast || isDelayedAmber -> Palette.AMBER_SOFT_BG; isPinned -> Palette.PIN_BG; else -> surfaceHex }
+            val cardBorder = when { hasEmergency || isDelayedRed -> Palette.RED_SOFT_BORDER; hasNewCase -> Palette.GREEN; hasContrast || isDelayedAmber -> Palette.AMBER_SOFT_BORDER; isPinned -> Palette.PIN_BORDER; else -> Palette.BORDER }
+            val accentStripe = when { hasEmergency || isDelayedRed -> Palette.RED; hasNewCase -> Palette.GREEN_TEXT; hasContrast || isDelayedAmber -> Palette.AMBER; isPinned -> Palette.PIN_BORDER; else -> Palette.BLUE }
 
             val cardOuter = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; background = roundedBg(cardBg, 11f, cardBorder, 1); clipToOutline = true; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = if (isCompact) dp(6) else dp(10) } }
             cardOuter.addView(View(this).apply { setBackgroundColor(Color.parseColor(accentStripe)); layoutParams = LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT) })
