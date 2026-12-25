@@ -1975,7 +1975,7 @@ class MainActivity : AppCompatActivity() {
         val enabled = prefs.getBoolean("shift_schedule_enabled", false)
         var startH = prefs.getInt("shift_start_hour", 8)
         var endH = prefs.getInt("shift_end_hour", 20)
-        val (dialog, container) = createBottomSheet("جدولة مواعيد الشيفت", "تتوقف التنبيهات تلقائياً خارج المواعيد المحددة")
+        val (dialog, container) = createBottomSheet("جدولة مواعيد الشيفت", "حدد بداية ونهاية شيفتك بنفسك — تتوقف التنبيهات خارجها")
 
         container.addView(makeSheetOptionRow(
             "تفعيل الجدولة (عدم الإزعاج)",
@@ -1988,6 +1988,56 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("shift_schedule_enabled", !enabled).apply()
             dialog.dismiss()
             showShiftScheduleSheet()
+        })
+
+        container.addView(makeSheetOptionRow(
+            "وقت بداية الشيفت (مخصص)",
+            "اضغط لاختيار ساعة البداية بدقة",
+            iconKind = "calendar",
+            iconColor = Palette.BLUE_TEXT,
+            trailingText = String.format(Locale.ENGLISH, "%02d:00", startH),
+            trailingBg = Palette.BLUE_SOFT_BG,
+            trailingColor = Palette.BLUE_TEXT
+        ) {
+            android.app.TimePickerDialog(this, { _, hourOfDay, _ ->
+                startH = hourOfDay
+                prefs.edit()
+                    .putBoolean("shift_schedule_enabled", true)
+                    .putInt("shift_start_hour", hourOfDay)
+                    .apply()
+                Toast.makeText(this, "تم تحديد بداية الشيفت: $hourOfDay:00", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                showShiftScheduleSheet()
+            }, startH, 0, false).show()
+        })
+
+        container.addView(makeSheetOptionRow(
+            "وقت نهاية الشيفت (مخصص)",
+            "اضغط لاختيار ساعة النهاية بدقة",
+            iconKind = "calendar",
+            iconColor = Palette.AMBER_TEXT,
+            trailingText = String.format(Locale.ENGLISH, "%02d:00", endH),
+            trailingBg = Palette.AMBER_SOFT_BG,
+            trailingColor = Palette.AMBER_TEXT
+        ) {
+            android.app.TimePickerDialog(this, { _, hourOfDay, _ ->
+                endH = hourOfDay
+                prefs.edit()
+                    .putBoolean("shift_schedule_enabled", true)
+                    .putInt("shift_end_hour", hourOfDay)
+                    .apply()
+                Toast.makeText(this, "تم تحديد نهاية الشيفت: $hourOfDay:00", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                showShiftScheduleSheet()
+            }, endH, 0, false).show()
+        })
+
+        container.addView(TextView(this).apply {
+            text = "قوالب سريعة"
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(8), 0, dp(4))
         })
 
         val presets = listOf(
