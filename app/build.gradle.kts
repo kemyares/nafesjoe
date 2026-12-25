@@ -59,4 +59,7 @@ dependencies {
     // الكوروتينز
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+
+    // اختبارات الوحدة (Unit Tests)
+    testImplementation("junit:junit:4.13.2")
 }
