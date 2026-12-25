@@ -320,7 +320,35 @@ public class ShareWebViewActivity extends Activity {
                 resultBanner.setVisibility(View.VISIBLE);
 
                 SharedPreferences prefs = getSharedPreferences("nafis_prefs", MODE_PRIVATE);
-                prefs.edit().putString("last_pacs_share_link", url).apply();
+                String itemTitle = getIntent().getStringExtra("title");
+                if (itemTitle == null || itemTitle.trim().isEmpty()) {
+                    itemTitle = "رابط PACS";
+                }
+                String histJson = prefs.getString("pacs_share_history_json", "[]");
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray(histJson != null ? histJson : "[]");
+                    org.json.JSONArray newArr = new org.json.JSONArray();
+                    String timeStr = new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ENGLISH)
+                            .format(new java.util.Date());
+                    org.json.JSONObject entry = new org.json.JSONObject();
+                    entry.put("title", itemTitle);
+                    entry.put("url", url);
+                    entry.put("time", timeStr);
+                    newArr.put(entry);
+                    int count = 1;
+                    for (int i = 0; i < arr.length() && count < 25; i++) {
+                        org.json.JSONObject obj = arr.optJSONObject(i);
+                        if (obj == null || url.equals(obj.optString("url"))) continue;
+                        newArr.put(obj);
+                        count++;
+                    }
+                    prefs.edit()
+                            .putString("last_pacs_share_link", url)
+                            .putString("pacs_share_history_json", newArr.toString())
+                            .apply();
+                } catch (Exception e) {
+                    prefs.edit().putString("last_pacs_share_link", url).apply();
+                }
 
                 copyToClipboard(url);
                 handler.postDelayed(() -> finish(), 700);
