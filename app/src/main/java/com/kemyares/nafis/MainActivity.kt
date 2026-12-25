@@ -212,6 +212,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedCal: Calendar = Calendar.getInstance()
     private var searchQuery = ""
     private var isExternalWebMode = false
+    private var returnToPacsHubOnWebBack = false
     private var currentWebUrl = ""
     private var loadJob: Job? = null
     private val expandedNotes = mutableSetOf<String>()
@@ -956,6 +957,10 @@ class MainActivity : AppCompatActivity() {
                 if (isExternalWebMode) {
                     webContainer.visibility = View.GONE
                     mainPanel.visibility = View.VISIBLE
+                    if (returnToPacsHubOnWebBack) {
+                        returnToPacsHubOnWebBack = false
+                        showKemSonicHubSheet()
+                    }
                 } else {
                     val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
                     if (cookies.isNotBlank()) saveCookieAndOpenCases(cookies)
@@ -3488,6 +3493,7 @@ class MainActivity : AppCompatActivity() {
             val (url, title) = buildSearchUrl()
             sheet.dismiss()
             activeHubDialog?.dismiss()
+            returnToPacsHubOnWebBack = true
             openPacsUrl(url, title)
         })
 
@@ -3503,6 +3509,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 sheet.dismiss()
                 activeHubDialog?.dismiss()
+                returnToPacsHubOnWebBack = true
                 openPacsUrl(
                     "https://pacs.omegascaneg.com/viewer/#/viewer?patientid=${Uri.encode(idVal)}",
                     "PACS — $idVal"
