@@ -9,7 +9,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
 
-        if (!prefs.getBoolean("notifications_enabled", true)) {
+        if (!prefs.getBoolean("notifications_enabled", true) || !NotificationHelper.isWithinShiftSchedule(applicationContext)) {
             return Result.success()
         }
 

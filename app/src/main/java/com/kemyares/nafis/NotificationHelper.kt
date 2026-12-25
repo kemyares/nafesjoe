@@ -9,35 +9,72 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import java.util.Calendar
+
 object NotificationHelper {
     private const val CHANNEL_NORMAL = "nafis_new_cases"
-    private const val CHANNEL_URGENT = "nafis_urgent_cases"
+    private const val CHANNEL_EMERGENCY = "nafis_emergency_cases"
+    private const val CHANNEL_CONTRAST = "nafis_contrast_cases"
     private const val CHANNEL_SESSION = "nafis_session_alert"
     const val SESSION_NOTIF_ID = 998
 
     private fun piFlags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
+    fun isWithinShiftSchedule(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("shift_schedule_enabled", false)) return true
+        val startHour = prefs.getInt("shift_start_hour", 8)
+        val endHour = prefs.getInt("shift_end_hour", 20)
+        val curHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return if (startHour <= endHour) {
+            curHour in startHour until endHour
+        } else {
+            curHour >= startHour || curHour < endHour
+        }
+    }
+
     fun showNewCaseNotification(context: Context, case: RadiationCase) {
+        if (!isWithinShiftSchedule(context)) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val isUrgent = case.isEmergency || case.isContrast
-        val channelId = if (isUrgent) CHANNEL_URGENT else CHANNEL_NORMAL
+        val channelId = when {
+            case.isEmergency -> CHANNEL_EMERGENCY
+            case.isContrast -> CHANNEL_CONTRAST
+            else -> CHANNEL_NORMAL
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val audioAttr = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
             val normalChannel = NotificationChannel(
                 CHANNEL_NORMAL,
                 "حالات النفيس الجديدة",
                 NotificationManager.IMPORTANCE_HIGH
             )
-            val urgentChannel = NotificationChannel(
-                CHANNEL_URGENT,
-                "حالات الطوارئ والصبغة (تنبيه مميز)",
+            val emergencyChannel = NotificationChannel(
+                CHANNEL_EMERGENCY,
+                "حالات الطوارئ (صوت إنذار مميز)",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0, 350, 150, 350, 150, 500)
+                vibrationPattern = longArrayOf(0, 400, 120, 400, 120, 600)
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), audioAttr)
+            }
+            val contrastChannel = NotificationChannel(
+                CHANNEL_CONTRAST,
+                "حالات الصبغة (صوت مميز)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 300)
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), audioAttr)
             }
             manager.createNotificationChannel(normalChannel)
-            manager.createNotificationChannel(urgentChannel)
+            manager.createNotificationChannel(emergencyChannel)
+            manager.createNotificationChannel(contrastChannel)
         }
 
         val notifId = case.orderId.toIntOrNull() ?: case.hashCode()
@@ -79,8 +116,10 @@ object NotificationHelper {
             .addAction(0, "كتم", mutePi)
             .setAutoCancel(true)
 
-        if (isUrgent) {
-            builder.setVibrate(longArrayOf(0, 350, 150, 350, 150, 500))
+        if (case.isEmergency) {
+            builder.setVibrate(longArrayOf(0, 400, 120, 400, 120, 600))
+        } else if (case.isContrast) {
+            builder.setVibrate(longArrayOf(0, 250, 150, 300))
         }
 
         manager.notify(notifId, builder.build())
