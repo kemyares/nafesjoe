@@ -3708,6 +3708,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
             val timeoutRunnable = Runnable {
                 if (finished.compareAndSet(false, true)) {
                     cleanupWeb()
