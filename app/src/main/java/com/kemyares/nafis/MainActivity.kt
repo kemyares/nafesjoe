@@ -3560,7 +3560,7 @@ class MainActivity : AppCompatActivity() {
                 detailsChip.root.setOnClickListener { hideKeyboard(); detailsChip.setLoading(true); uiScope.launch { try { showDetailsSheet(c, repo.fetchCaseDetails(c.orderId, c.editUrl)) } catch (_: SessionExpiredException) { markSessionExpired() } finally { detailsChip.setLoading(false) } } }
 
                 val editChip = makeChip("نفيس", Palette.SURFACE_ALT, Palette.BORDER_LIGHT, Palette.TEXT_SECONDARY, "edit", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f) }
-                editChip.root.setOnClickListener { hideKeyboard(); val url = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"; openInternalWeb(url, "النفيس — ${c.patientId}") }
+                editChip.root.setOnClickListener { hideKeyboard(); showNafisQuickEditSheet(c) }
 
                 if (prefs.getBoolean("btn_show_note", true)) row2.addView(noteChip.root)
                 if (prefs.getBoolean("btn_show_details", true)) row2.addView(detailsChip.root)
@@ -3568,6 +3568,251 @@ class MainActivity : AppCompatActivity() {
                 if (row2.childCount > 0) card.addView(row2)
             }
             casesContainer.addView(cardOuter)
+        }
+    }
+
+    private fun showNafisQuickEditSheet(c: RadiationCase) {
+        val fullUrl = if (c.editUrl.startsWith("http")) c.editUrl else "https://omega.alnafis.com${c.editUrl}"
+        val (sheet, box) = createBottomSheet("تعديل النفيس — ${c.patientId}", "${c.patientName}\n${c.examName}")
+
+        val statusTv = TextView(this).apply {
+            text = "جاري تحميل البيانات الحالية..."
+            setTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            textSize = 12f
+            setPadding(0, 0, 0, dp(8))
+        }
+        box.addView(statusTv)
+
+        val noteLabel = TextView(this).apply {
+            text = "الشكوى / ملاحظة الزيارة (Notes)"
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        box.addView(noteLabel)
+
+        val noteInput = EditText(this).apply {
+            hint = "اكتب الشكوى هنا..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            textSize = 14f
+            minLines = 3
+            maxLines = 6
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        box.addView(noteInput)
+
+        val linkHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(4)
+            }
+        }
+        val linkLabel = TextView(this).apply {
+            text = "رابط الفحص (PACS URL)"
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val pasteChip = makeChip("لصق", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.BLUE_TEXT, null, 11, 11f, 8, 4, 7f)
+        linkHeader.addView(linkLabel)
+        linkHeader.addView(pasteChip.root)
+        box.addView(linkHeader)
+
+        val linkInput = EditText(this).apply {
+            hint = "https://..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            textSize = 13f
+            maxLines = 3
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        }
+        box.addView(linkInput)
+
+        pasteChip.root.setOnClickListener {
+            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipText = cb?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+            if (clipText.isNotBlank()) {
+                linkInput.setText(clipText)
+                Toast.makeText(this, "تم اللصق", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "الحافظة فارغة", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val saveChip = makeChip("حفظ في النفيس", Palette.GREEN, null, "#FFFFFF", "save", 13, 13f, 8, 10, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { marginEnd = dp(6) }
+        }
+        val openFullChip = makeChip("فتح الصفحة الكاملة", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, "external", 12, 12f, 8, 10, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        btnRow.addView(saveChip.root)
+        btnRow.addView(openFullChip.root)
+        box.addView(btnRow)
+
+        openFullChip.root.setOnClickListener {
+            sheet.dismiss()
+            openInternalWeb(fullUrl, "النفيس — ${c.patientId}")
+        }
+
+        saveChip.root.setOnClickListener {
+            val newNote = noteInput.text.toString().trim()
+            val newLink = linkInput.text.toString().trim()
+            saveChip.setLoading(true, "جاري الحفظ...")
+            statusTv.text = "جاري حفظ التعديلات في النفيس..."
+            statusTv.setTextColor(Color.parseColor(Palette.BLUE_TEXT))
+
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            val savedCookie = prefs.getString("session_cookie", "").orEmpty()
+            if (savedCookie.isNotBlank()) {
+                savedCookie.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { part ->
+                    cm.setCookie("https://omega.alnafis.com", part)
+                }
+                cm.flush()
+            }
+
+            val hiddenWeb = WebView(this)
+            hiddenWeb.settings.javaScriptEnabled = true
+            hiddenWeb.settings.domStorageEnabled = true
+            cm.setAcceptThirdPartyCookies(hiddenWeb, true)
+
+            val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun cleanupWeb() {
+                runOnUiThread {
+                    try {
+                        hiddenWeb.stopLoading()
+                        hiddenWeb.destroy()
+                    } catch (e: Exception) {
+                        android.util.Log.w("MainActivity", "Failed to destroy quick-edit WebView", e)
+                    }
+                }
+            }
+
+            val timeoutRunnable = Runnable {
+                if (finished.compareAndSet(false, true)) {
+                    cleanupWeb()
+                    runOnUiThread {
+                        saveChip.setLoading(false, "حفظ في النفيس")
+                        statusTv.text = "انتهت مهلة الاتصال — تأكد من تسجيل الدخول أو جرّب الصفحة الكاملة"
+                        statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+                    }
+                }
+            }
+            mainHandler.postDelayed(timeoutRunnable, 15000L)
+
+            val noteJson = JSONObject.quote(newNote)
+            val linkJson = JSONObject.quote(newLink)
+
+            hiddenWeb.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    val js = """
+                        (function() {
+                          var noteVal = $noteJson;
+                          var linkVal = $linkJson;
+                          var fields = Array.from(document.querySelectorAll('textarea, input[type="text"], input[type="url"]'));
+                          var noteEl = fields.find(function(el) {
+                            var s = ((el.placeholder || '') + ' ' + (el.name || '') + ' ' + (el.id || '')).toLowerCase();
+                            return s.indexOf('note') !== -1 || s.indexOf('شكو') !== -1 || s.indexOf('ملاحظ') !== -1;
+                          });
+                          var linkEl = fields.find(function(el) {
+                            var s = ((el.placeholder || '') + ' ' + (el.name || '') + ' ' + (el.id || '')).toLowerCase();
+                            return s.indexOf('pacs') !== -1 || s.indexOf('url') !== -1 || s.indexOf('link') !== -1;
+                          });
+                          if (!noteEl && !linkEl) return 'NO_FIELDS';
+                          function setVal(el, val) {
+                            if (!el) return;
+                            el.value = val;
+                            el.dispatchEvent(new Event('input', { bubbles: true }));
+                            el.dispatchEvent(new Event('change', { bubbles: true }));
+                          }
+                          setVal(noteEl, noteVal);
+                          setVal(linkEl, linkVal);
+                          var btns = Array.from(document.querySelectorAll('button, input[type="submit"], a.btn'));
+                          var saveBtn = btns.find(function(b) {
+                            var t = (b.innerText || b.value || '').toLowerCase();
+                            return t.indexOf('save info') !== -1 || t.indexOf('save') !== -1 || t.indexOf('حفظ') !== -1;
+                          });
+                          if (!saveBtn) return 'NO_SAVE_BTN';
+                          saveBtn.click();
+                          return 'CLICKED';
+                        })();
+                    """.trimIndent()
+                    view?.evaluateJavascript(js) { res ->
+                        val clean = res?.trim('"').orEmpty()
+                        when (clean) {
+                            "CLICKED" -> {
+                                mainHandler.postDelayed({
+                                    if (finished.compareAndSet(false, true)) {
+                                        mainHandler.removeCallbacks(timeoutRunnable)
+                                        cleanupWeb()
+                                        runOnUiThread {
+                                            saveChip.setLoading(false, "حفظ في النفيس")
+                                            repo.clearCache()
+                                            Toast.makeText(this@MainActivity, "تم حفظ التعديلات في النفيس", Toast.LENGTH_SHORT).show()
+                                            sheet.dismiss()
+                                        }
+                                    }
+                                }, 1800L)
+                            }
+                            "NO_FIELDS", "NO_SAVE_BTN" -> {
+                                if (finished.compareAndSet(false, true)) {
+                                    mainHandler.removeCallbacks(timeoutRunnable)
+                                    cleanupWeb()
+                                    runOnUiThread {
+                                        saveChip.setLoading(false, "حفظ في النفيس")
+                                        statusTv.text = "لم يتم العثور على حقول الحفظ ($clean) — جرّب فتح الصفحة الكاملة"
+                                        statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            hiddenWeb.loadUrl(fullUrl)
+        }
+
+        sheet.setOnDismissListener {
+            hideKeyboard()
+        }
+        sheet.show()
+
+        uiScope.launch {
+            try {
+                val d = repo.fetchCaseDetails(c.orderId, c.editUrl, forceRefresh = true)
+                if (!d.visitNote.isNullOrBlank()) noteInput.setText(d.visitNote)
+                if (!d.shareLink.isNullOrBlank()) linkInput.setText(d.shareLink)
+                statusTv.text = "عدّل البيانات ثم اضغط حفظ في النفيس"
+                statusTv.setTextColor(Color.parseColor(Palette.TEAL_TEXT))
+            } catch (_: SessionExpiredException) {
+                statusTv.text = "انتهت جلسة النفيس — سجّل الدخول أولاً"
+                statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+                markSessionExpired()
+            } catch (e: Exception) {
+                android.util.Log.w("MainActivity", "Failed to load details for quick edit ${c.orderId}", e)
+                statusTv.text = "تعذّر تحميل البيانات الحالية — يمكنك الكتابة مباشرة"
+                statusTv.setTextColor(Color.parseColor(Palette.AMBER_TEXT))
+            }
         }
     }
 
