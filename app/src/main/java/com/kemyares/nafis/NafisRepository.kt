@@ -375,4 +375,109 @@ class NafisRepository(private val cookieProvider: () -> String) {
 
             CaseDetails()
         }
+
+    suspend fun saveCaseInfo(
+        orderId: String,
+        editUrl: String,
+        note: String,
+        pacsUrl: String
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val cookie = cookieProvider()
+        if (cookie.isBlank()) throw SessionExpiredException()
+
+        val fullUrl = if (editUrl.startsWith("http")) editUrl else "https://omega.alnafis.com$editUrl"
+        val csrf = extractCsrfToken(cookie)
+
+        // 1. جلب HTML الصفحة الحالية لاستخراج الفورم أو رابط الحفظ والـ CSRF
+        val getReq = Request.Builder()
+            .url(fullUrl)
+            .header("Cookie", cookie)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
+            .build()
+
+        val html = client.newCall(getReq).execute().use { res ->
+            if (isLoginRedirectOrStatus(res.code, res.request.url.toString())) {
+                throw SessionExpiredException()
+            }
+            if (!res.isSuccessful) return@withContext false to "HTTP ${res.code}"
+            val body = res.body?.string().orEmpty()
+            if (isLoginHtml(body)) throw SessionExpiredException()
+            body
+        }
+
+        val doc = Jsoup.parse(html, fullUrl)
+        val noteEl = doc.select("textarea, input[type=text]").firstOrNull { el ->
+            val s = (el.attr("placeholder") + " " + el.attr("name") + " " + el.attr("id")).lowercase(Locale.ENGLISH)
+            s.contains("note") || s.contains("شكو") || s.contains("ملاحظ")
+        }
+        val linkEl = doc.select("textarea, input[type=text], input[type=url]").firstOrNull { el ->
+            val s = (el.attr("placeholder") + " " + el.attr("name") + " " + el.attr("id")).lowercase(Locale.ENGLISH)
+            s.contains("pacs") || s.contains("url") || s.contains("link")
+        }
+
+        val noteName = noteEl?.attr("name")?.takeIf { it.isNotBlank() } ?: "notes"
+        val linkName = linkEl?.attr("name")?.takeIf { it.isNotBlank() } ?: "pacs_url"
+
+        // 2. البحث عن الفورم أو رابط الـ AJAX داخل زر Save Info أو الـ scripts
+        val parentForm = noteEl?.closest("form") ?: linkEl?.closest("form")
+        val actionRaw = parentForm?.attr("action")?.takeIf { it.isNotBlank() }
+            ?: doc.select("button, a, input[type=submit]").firstOrNull { el ->
+                val t = (el.text() + " " + el.attr("value")).lowercase(Locale.ENGLISH)
+                t.contains("save info") || t.contains("save")
+            }?.attr("data-url")?.takeIf { it.isNotBlank() }
+            ?: Regex("""['"](/his/[^'"]*save[^'"]*|/his/[^'"]*info[^'"]*|/his/[^'"]*note[^'"]*)['"]""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)
+            ?: fullUrl
+
+        val postUrl = when {
+            actionRaw.startsWith("http") -> actionRaw
+            actionRaw.startsWith("/") -> "https://omega.alnafis.com$actionRaw"
+            else -> fullUrl
+        }
+
+        val formBuilder = FormBody.Builder()
+        if (csrf.isNotBlank()) {
+            formBuilder.add("csrfmiddlewaretoken", csrf)
+        }
+        // الحفاظ على أي حقول hidden داخل الفورم
+        parentForm?.select("input[type=hidden]")?.forEach { h ->
+            val name = h.attr("name")
+            if (name.isNotBlank() && name != "csrfmiddlewaretoken" && name != noteName && name != linkName) {
+                formBuilder.add(name, h.attr("value"))
+            }
+        }
+        formBuilder.add(noteName, note)
+        formBuilder.add(linkName, pacsUrl)
+        // إضافة أسماء بديلة شائعة احتياطياً إذا لم نجد name صريح
+        if (noteEl?.attr("name").isNullOrBlank()) {
+            formBuilder.add("note", note)
+            formBuilder.add("visit_note", note)
+        }
+        if (linkEl?.attr("name").isNullOrBlank()) {
+            formBuilder.add("pacs_link", pacsUrl)
+            formBuilder.add("share_link", pacsUrl)
+        }
+
+        val postReq = Request.Builder()
+            .url(postUrl)
+            .post(formBuilder.build())
+            .header("Cookie", cookie)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("X-CSRFToken", csrf)
+            .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
+            .build()
+
+        client.newCall(postReq).execute().use { res ->
+            if (isLoginRedirectOrStatus(res.code, res.request.url.toString())) {
+                throw SessionExpiredException()
+            }
+            if (res.isSuccessful) {
+                detailsCache.remove(orderId)
+                true to "OK"
+            } else {
+                false to "HTTP ${res.code} ($noteName / $linkName)"
+            }
+        }
+    }
 }

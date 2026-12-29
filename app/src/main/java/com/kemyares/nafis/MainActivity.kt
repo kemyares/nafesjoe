@@ -3681,187 +3681,29 @@ class MainActivity : AppCompatActivity() {
             statusTv.text = "جاري حفظ التعديلات في النفيس..."
             statusTv.setTextColor(Color.parseColor(Palette.BLUE_TEXT))
 
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            val savedCookie = prefs.getString("session_cookie", "").orEmpty()
-            if (savedCookie.isNotBlank()) {
-                savedCookie.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { part ->
-                    cm.setCookie("https://omega.alnafis.com", part)
-                }
-                cm.flush()
-            }
-
-            val hiddenWeb = WebView(this)
-            hiddenWeb.settings.javaScriptEnabled = true
-            hiddenWeb.settings.domStorageEnabled = true
-            cm.setAcceptThirdPartyCookies(hiddenWeb, true)
-
-            val finished = java.util.concurrent.atomic.AtomicBoolean(false)
-            fun cleanupWeb() {
-                runOnUiThread {
-                    try {
-                        hiddenWeb.stopLoading()
-                        hiddenWeb.destroy()
-                    } catch (e: Exception) {
-                        android.util.Log.w("MainActivity", "Failed to destroy quick-edit WebView", e)
-                    }
-                }
-            }
-
-            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-            val timeoutRunnable = Runnable {
-                if (finished.compareAndSet(false, true)) {
-                    cleanupWeb()
-                    runOnUiThread {
-                        saveChip.setLoading(false, "حفظ في النفيس")
-                        statusTv.text = "انتهت مهلة الاتصال — تأكد من تسجيل الدخول أو جرّب الصفحة الكاملة"
+            uiScope.launch {
+                try {
+                    val (ok, info) = repo.saveCaseInfo(c.orderId, c.editUrl, newNote, newLink)
+                    saveChip.setLoading(false, "حفظ في النفيس")
+                    if (ok) {
+                        Toast.makeText(this@MainActivity, "تم حفظ التعديلات في النفيس", Toast.LENGTH_SHORT).show()
+                        sheet.dismiss()
+                    } else {
+                        statusTv.text = "تعذّر الحفظ ($info) — جرّب فتح الصفحة الكاملة"
                         statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
                     }
+                } catch (_: SessionExpiredException) {
+                    saveChip.setLoading(false, "حفظ في النفيس")
+                    statusTv.text = "انتهت جلسة النفيس — سجّل الدخول أولاً"
+                    statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+                    markSessionExpired()
+                } catch (e: Exception) {
+                    android.util.Log.w("MainActivity", "Failed to save case info for ${c.orderId}", e)
+                    saveChip.setLoading(false, "حفظ في النفيس")
+                    statusTv.text = "خطأ في الاتصال: ${e.message ?: "غير معروف"}"
+                    statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
                 }
             }
-            mainHandler.postDelayed(timeoutRunnable, 15000L)
-
-            val noteJson = JSONObject.quote(newNote)
-            val linkJson = JSONObject.quote(newLink)
-
-            val orderIdJson = JSONObject.quote(c.orderId)
-            val patientIdJson = JSONObject.quote(c.patientId)
-
-            hiddenWeb.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    val js = """
-                        (function() {
-                          var orderId = $orderIdJson;
-                          var patientId = $patientIdJson;
-                          var noteVal = $noteJson;
-                          var linkVal = $linkJson;
-
-                          function fillAndSave() {
-                            var fields = Array.from(document.querySelectorAll('textarea, input[type="text"], input[type="url"]'));
-                            var noteEl = fields.find(function(el) {
-                              var s = ((el.placeholder || '') + ' ' + (el.name || '') + ' ' + (el.id || '')).toLowerCase();
-                              return s.indexOf('note') !== -1 || s.indexOf('شكو') !== -1 || s.indexOf('ملاحظ') !== -1;
-                            });
-                            var linkEl = fields.find(function(el) {
-                              var s = ((el.placeholder || '') + ' ' + (el.name || '') + ' ' + (el.id || '')).toLowerCase();
-                              return s.indexOf('pacs') !== -1 || s.indexOf('url') !== -1 || s.indexOf('link') !== -1;
-                            });
-                            if (!noteEl && !linkEl) return 'NO_FIELDS';
-                            function setVal(el, val) {
-                              if (!el) return;
-                              el.value = val;
-                              el.dispatchEvent(new Event('input', { bubbles: true }));
-                              el.dispatchEvent(new Event('change', { bubbles: true }));
-                            }
-                            setVal(noteEl, noteVal);
-                            setVal(linkEl, linkVal);
-                            var btns = Array.from(document.querySelectorAll('button, input[type="submit"], a.btn'));
-                            var saveBtn = btns.find(function(b) {
-                              var t = (b.innerText || b.value || '').toLowerCase();
-                              return t.indexOf('save info') !== -1 || t.indexOf('save') !== -1 || t.indexOf('حفظ') !== -1;
-                            });
-                            if (!saveBtn) return 'NO_SAVE_BTN';
-                            saveBtn.click();
-                            return 'CLICKED';
-                          }
-
-                          var item = document.querySelector('a.search-collection-item[href*="/' + orderId + '/"]');
-                          if (item) {
-                            item.click();
-                            window.__nafisSaveResult = 'PENDING';
-                            var tries = 0;
-                            var timer = setInterval(function() {
-                              tries++;
-                              var r = fillAndSave();
-                              if (r === 'CLICKED' || tries > 20) {
-                                clearInterval(timer);
-                                window.__nafisSaveResult = r;
-                              }
-                            }, 350);
-                            return 'SELECTING';
-                          }
-                          var searchInput = document.querySelector('input[placeholder*="Search" i], input[name="name"]');
-                          if (searchInput && patientId) {
-                            searchInput.value = patientId;
-                            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-                            searchInput.dispatchEvent(new Event('keyup', { bubbles: true }));
-                            return 'SEARCHING';
-                          }
-                          return fillAndSave();
-                        })();
-                    """.trimIndent()
-                    view?.evaluateJavascript(js) { res ->
-                        val clean = res?.trim('"').orEmpty()
-                        when (clean) {
-                            "CLICKED" -> {
-                                mainHandler.postDelayed({
-                                    if (finished.compareAndSet(false, true)) {
-                                        mainHandler.removeCallbacks(timeoutRunnable)
-                                        cleanupWeb()
-                                        runOnUiThread {
-                                            saveChip.setLoading(false, "حفظ في النفيس")
-                                            repo.clearCache()
-                                            Toast.makeText(this@MainActivity, "تم حفظ التعديلات في النفيس", Toast.LENGTH_SHORT).show()
-                                            sheet.dismiss()
-                                        }
-                                    }
-                                }, 1800L)
-                            }
-                            "SELECTING", "SEARCHING" -> {
-                                val pollRunnable = object : Runnable {
-                                    var attempts = 0
-                                    override fun run() {
-                                        if (finished.get() || attempts > 25) return
-                                        attempts++
-                                        view?.evaluateJavascript("window.__nafisSaveResult || ''") { r ->
-                                            val st = r?.trim('"').orEmpty()
-                                            if (st == "CLICKED") {
-                                                mainHandler.postDelayed({
-                                                    if (finished.compareAndSet(false, true)) {
-                                                        mainHandler.removeCallbacks(timeoutRunnable)
-                                                        cleanupWeb()
-                                                        runOnUiThread {
-                                                            saveChip.setLoading(false, "حفظ في النفيس")
-                                                            repo.clearCache()
-                                                            Toast.makeText(this@MainActivity, "تم حفظ التعديلات في النفيس", Toast.LENGTH_SHORT).show()
-                                                            sheet.dismiss()
-                                                        }
-                                                    }
-                                                }, 1500L)
-                                            } else if (st == "NO_FIELDS" || st == "NO_SAVE_BTN") {
-                                                if (finished.compareAndSet(false, true)) {
-                                                    mainHandler.removeCallbacks(timeoutRunnable)
-                                                    cleanupWeb()
-                                                    runOnUiThread {
-                                                        saveChip.setLoading(false, "حفظ في النفيس")
-                                                        statusTv.text = "لم يتم العثور على حقول الحفظ ($st) — جرّب فتح الصفحة الكاملة"
-                                                        statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
-                                                    }
-                                                }
-                                            } else {
-                                                mainHandler.postDelayed(this, 400L)
-                                            }
-                                        }
-                                    }
-                                }
-                                mainHandler.postDelayed(pollRunnable, 600L)
-                            }
-                            "NO_FIELDS", "NO_SAVE_BTN" -> {
-                                if (finished.compareAndSet(false, true)) {
-                                    mainHandler.removeCallbacks(timeoutRunnable)
-                                    cleanupWeb()
-                                    runOnUiThread {
-                                        saveChip.setLoading(false, "حفظ في النفيس")
-                                        statusTv.text = "لم يتم العثور على حقول الحفظ ($clean) — جرّب فتح الصفحة الكاملة"
-                                        statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            hiddenWeb.loadUrl("https://omega.alnafis.com/his/patient_radiation_index/")
         }
 
         sheet.setOnDismissListener {
