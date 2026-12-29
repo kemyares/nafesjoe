@@ -472,12 +472,20 @@ class NafisRepository(private val cookieProvider: () -> String) {
             if (isLoginRedirectOrStatus(res.code, res.request.url.toString())) {
                 throw SessionExpiredException()
             }
-            if (res.isSuccessful) {
-                detailsCache.remove(orderId)
-                true to "OK"
-            } else {
-                false to "HTTP ${res.code} ($noteName / $linkName)"
+            if (!res.isSuccessful) {
+                return@withContext false to "HTTP ${res.code} ($noteName / $linkName)"
             }
+        }
+
+        // 3. التحقق الفعلي من أن الحفظ تم على السيرفر
+        detailsCache.remove(orderId)
+        val after = fetchCaseDetails(orderId, editUrl, forceRefresh = true)
+        val noteOk = note.isBlank() || (after.visitNote?.trim() == note.trim())
+        val linkOk = pacsUrl.isBlank() || (after.shareLink?.trim() == pacsUrl.trim())
+        if (noteOk && linkOk) {
+            true to "OK"
+        } else {
+            false to "السيرفر لم يقبل الحفظ ($noteName / $linkName)"
         }
     }
 }
