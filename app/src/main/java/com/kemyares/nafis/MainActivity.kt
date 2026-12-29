@@ -2260,7 +2260,9 @@ class MainActivity : AppCompatActivity() {
                 val k = keys.next()
                 map[k] = obj.optLong(k, 0L)
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "Failed to parse first_seen_ts_$dateStr", e)
+        }
         return map
     }
 
@@ -2721,7 +2723,7 @@ class MainActivity : AppCompatActivity() {
     private fun getPinnedMap(): MutableMap<String, String> {
         val raw = prefs.getString("pinned_patients_json", "{}").orEmpty()
         val result = mutableMapOf<String, String>()
-        try { val obj = JSONObject(raw); val keys = obj.keys(); while (keys.hasNext()) { val k = keys.next(); result[k] = obj.optString(k, "") } } catch (_: Exception) {}
+        try { val obj = JSONObject(raw); val keys = obj.keys(); while (keys.hasNext()) { val k = keys.next(); result[k] = obj.optString(k, "") } } catch (e: Exception) { android.util.Log.w("MainActivity", "Failed to parse pinned_patients_json", e) }
         return result
     }
 
@@ -3429,7 +3431,7 @@ class MainActivity : AppCompatActivity() {
 
                 val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 val noteChip = makeChip("شكوى", Palette.AMBER_SOFT_BG, Palette.AMBER_SOFT_BORDER, Palette.AMBER_TEXT, "note", 12, 11f, 4, 6, 7f).apply { root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) } }
-                if (expandedNotes.contains(c.orderId)) uiScope.launch { try { val note = repo.fetchCaseDetails(c.orderId, c.editUrl).visitNote; if (!note.isNullOrBlank()) { noteBodyTv.text = "الشكوى: $note"; noteContainer.visibility = View.VISIBLE; noteChip.label.text = "إخفاء الشكوى" } } catch (_: Exception) {} }
+                if (expandedNotes.contains(c.orderId)) uiScope.launch { try { val note = repo.fetchCaseDetails(c.orderId, c.editUrl).visitNote; if (!note.isNullOrBlank()) { noteBodyTv.text = "الشكوى: $note"; noteContainer.visibility = View.VISIBLE; noteChip.label.text = "إخفاء الشكوى" } } catch (e: Exception) { android.util.Log.w("MainActivity", "Failed to load expanded note for ${c.orderId}", e) } }
                 noteChip.root.setOnClickListener {
                     hideKeyboard()
                     if (noteContainer.visibility == View.VISIBLE) { noteContainer.visibility = View.GONE; expandedNotes.remove(c.orderId); noteChip.label.text = "شكوى"; return@setOnClickListener }
@@ -4207,7 +4209,9 @@ class MainActivity : AppCompatActivity() {
                     if (statusDialog.isShowing) statusDialog.dismiss()
                     hiddenWeb.stopLoading()
                     hiddenWeb.destroy()
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    android.util.Log.w("MainActivity", "Failed to clean up hidden WebView", e)
+                }
             }
         }
 

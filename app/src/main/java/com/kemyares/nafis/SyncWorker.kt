@@ -41,8 +41,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
             }
 
+            val trimmedSeenIds = if (seenIds.size > 500) seenIds.toList().takeLast(500).toSet() else seenIds
+
             prefs.edit()
-                .putStringSet("seen_order_ids", seenIds)
+                .putStringSet("seen_order_ids", trimmedSeenIds)
                 .putBoolean("initialized", true)
                 .apply()
 

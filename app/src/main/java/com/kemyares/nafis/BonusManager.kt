@@ -148,7 +148,9 @@ object BonusManager {
                 val o = arr.getJSONObject(i)
                 list.add(SpecialRule(o.optString("keyword", ""), o.optInt("amount", 0), o.optString("modality", "ALL")))
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.w("BonusManager", "Failed to parse bonus_special_rules_json", e)
+        }
         return list.filter { it.keyword.isNotBlank() && it.amount > 0 }.toMutableList()
     }
 

@@ -69,7 +69,9 @@ object PacsManager {
                 count++
             }
             prefs.edit().putString(PREF_HISTORY, newArr.toString()).apply()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.w("PacsManager", "Failed to save PACS share history", e)
+        }
     }
 
     fun getShareHistory(prefs: SharedPreferences): List<PacsHistoryItem> {
@@ -84,7 +86,9 @@ object PacsManager {
                     list.add(PacsHistoryItem(obj.optString("title", "رابط PACS"), u, obj.optString("time", "")))
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.w("PacsManager", "Failed to read PACS share history", e)
+        }
         return list
     }
 
@@ -97,6 +101,8 @@ object PacsManager {
                 if (i != index) arr.optJSONObject(i)?.let { newArr.put(it) }
             }
             prefs.edit().putString(PREF_HISTORY, newArr.toString()).apply()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.w("PacsManager", "Failed to remove PACS share history entry at index $index", e)
+        }
     }
 }
