@@ -1092,7 +1092,12 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank() && url != "about:blank") currentWebUrl = url
-                    if (isExternalWebMode) return
+                    if (isExternalWebMode) {
+                        if (url != null && url.contains("add_patient_radiation", ignoreCase = true)) {
+                            injectNafisMobileStyles(view)
+                        }
+                        return
+                    }
                     val cookies = CookieManager.getInstance().getCookie("https://omega.alnafis.com").orEmpty()
                     if (url != null && !url.contains("login", ignoreCase = true) && cookies.isNotBlank() && url.length > "https://omega.alnafis.com/".length) {
                         saveCookieAndOpenCases(cookies)
@@ -3004,6 +3009,100 @@ class MainActivity : AppCompatActivity() {
         }
         webView.stopLoading()
         webView.loadUrl(url)
+    }
+
+    private fun injectNafisMobileStyles(view: WebView?) {
+        val js = """
+            (function() {
+              try {
+                if (!document.querySelector('meta[name="viewport"]')) {
+                  var m = document.createElement('meta');
+                  m.name = 'viewport';
+                  m.content = 'width=device-width, initial-scale=1.0, maximum-scale=2.0';
+                  (document.head || document.documentElement).appendChild(m);
+                }
+                if (document.getElementById('nafis-mobile-fix')) return;
+                var style = document.createElement('style');
+                style.id = 'nafis-mobile-fix';
+                style.textContent = `
+                  html, body {
+                    background: #0F172A !important;
+                    color: #F1F5F9 !important;
+                    font-family: system-ui, -apple-system, sans-serif !important;
+                    font-size: 14px !important;
+                    line-height: 1.5 !important;
+                    direction: rtl !important;
+                    padding: 12px !important;
+                    margin: 0 !important;
+                    box-sizing: border-box !important;
+                  }
+                  * { box-sizing: border-box !important; color: #F1F5F9; }
+                  a { color: #60A5FA !important; }
+                  h1, h2, h3, h4, h5, h6, label, p, span, div, td, th {
+                    color: #E2E8F0 !important;
+                  }
+                  i.material-icons, .material-icons { display: none !important; }
+                  hr { border: none !important; border-top: 1px solid #334155 !important; margin: 10px 0 !important; }
+                  textarea, input[type="text"], input[type="number"], input[type="url"], input[type="search"], select {
+                    background: #1E293B !important;
+                    color: #F8FAFC !important;
+                    border: 1px solid #475569 !important;
+                    border-radius: 10px !important;
+                    padding: 10px 12px !important;
+                    font-size: 15px !important;
+                    min-height: 44px !important;
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    margin: 6px 0 !important;
+                    outline: none !important;
+                  }
+                  textarea { min-height: 90px !important; resize: vertical !important; }
+                  textarea::placeholder, input::placeholder { color: #94A3B8 !important; }
+                  button, input[type="submit"], input[type="button"], .btn {
+                    background: #2563EB !important;
+                    color: #FFFFFF !important;
+                    border: none !important;
+                    border-radius: 10px !important;
+                    padding: 10px 16px !important;
+                    font-size: 14px !important;
+                    font-weight: 600 !important;
+                    min-height: 42px !important;
+                    margin: 6px 4px !important;
+                    cursor: pointer !important;
+                  }
+                  table {
+                    display: block !important;
+                    width: 100% !important;
+                    overflow-x: auto !important;
+                    border-collapse: collapse !important;
+                    margin: 10px 0 !important;
+                  }
+                  th, td {
+                    border: 1px solid #334155 !important;
+                    padding: 6px 8px !important;
+                    vertical-align: middle !important;
+                    white-space: nowrap !important;
+                  }
+                  table input, table select {
+                    width: auto !important;
+                    min-width: 72px !important;
+                    min-height: 36px !important;
+                    padding: 6px 8px !important;
+                    font-size: 13px !important;
+                    margin: 0 !important;
+                  }
+                  table button, table .btn {
+                    padding: 6px 10px !important;
+                    min-height: 34px !important;
+                    font-size: 12px !important;
+                    background: #DC2626 !important;
+                  }
+                `;
+                (document.head || document.documentElement).appendChild(style);
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        view?.evaluateJavascript(js, null)
     }
 
     private fun openPacsUrl(url: String, title: String) {
