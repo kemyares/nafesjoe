@@ -1098,6 +1098,12 @@ class MainActivity : AppCompatActivity() {
                         saveCookieAndOpenCases(cookies)
                     }
                 }
+                override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                    if (request?.isForMainFrame == true) {
+                        android.util.Log.w("MainActivity", "WebView load error: ${error?.description}")
+                        Toast.makeText(this@MainActivity, "تعذّر تحميل الصفحة: ${error?.description ?: "خطأ في الاتصال"}", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
         webContainer.addView(toolbar)
@@ -2984,8 +2990,20 @@ class MainActivity : AppCompatActivity() {
         webPrimaryBtnLabel.text = "عودة"; webPrimaryBtn.background = makeRipple(Palette.SURFACE_ELEV, Palette.BORDER, 8f, 1)
         webTitleText.text = title; webExternalBtn.visibility = View.VISIBLE
         mainPanel.visibility = View.GONE; webContainer.visibility = View.VISIBLE
-        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-        webView.loadUrl("about:blank"); webView.post { webView.loadUrl(url) }
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(webView, true)
+        if (url.contains("omega.alnafis.com", ignoreCase = true)) {
+            val savedCookie = prefs.getString("session_cookie", "").orEmpty()
+            if (savedCookie.isNotBlank()) {
+                savedCookie.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { part ->
+                    cm.setCookie("https://omega.alnafis.com", part)
+                }
+                cm.flush()
+            }
+        }
+        webView.stopLoading()
+        webView.loadUrl(url)
     }
 
     private fun openPacsUrl(url: String, title: String) {
