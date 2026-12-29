@@ -3671,7 +3671,7 @@ class MainActivity : AppCompatActivity() {
 
         openFullChip.root.setOnClickListener {
             sheet.dismiss()
-            openInternalWeb("https://omega.alnafis.com/his/patient_radiation_index/", "النفيس — ${c.patientId}")
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://omega.alnafis.com/")))
         }
 
         saveChip.root.setOnClickListener {
