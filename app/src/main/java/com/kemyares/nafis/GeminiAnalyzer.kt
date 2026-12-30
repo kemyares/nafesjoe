@@ -24,6 +24,40 @@ object GeminiAnalyzer {
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
+    private fun compressForUpload(rawBytes: ByteArray): ByteArray {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val maxDim = 1280
+            var sample = 1
+            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                sample *= 2
+            }
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts)
+                ?: return rawBytes
+            val scale = minOf(
+                1f,
+                maxDim.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1)
+            )
+            val finalBmp = if (scale < 1f) {
+                android.graphics.Bitmap.createScaledBitmap(
+                    bmp,
+                    (bmp.width * scale).toInt().coerceAtLeast(1),
+                    (bmp.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else bmp
+            val baos = java.io.ByteArrayOutputStream()
+            finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, baos)
+            if (finalBmp !== bmp) finalBmp.recycle()
+            bmp.recycle()
+            baos.toByteArray()
+        } catch (_: Exception) {
+            rawBytes
+        }
+    }
+
     suspend fun analyzeAttachment(
         apiKey: String,
         imageBytes: ByteArray,
@@ -50,7 +84,8 @@ object GeminiAnalyzer {
         val parts = JSONArray().apply {
             put(JSONObject().put("text", prompt))
             if (imageBytes.isNotEmpty()) {
-                val b64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+                val compressed = compressForUpload(imageBytes)
+                val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP)
                 put(
                     JSONObject().put(
                         "inline_data",
@@ -68,9 +103,9 @@ object GeminiAnalyzer {
         )
 
         val models = listOf(
-            "gemini-3.8-flash",
             "gemini-2.5-flash",
-            "gemini-2.5-flash-lite"
+            "gemini-2.5-flash-lite",
+            "gemini-3.8-flash"
         )
         var lastError = "فشل الاتصال بـ Gemini"
 
@@ -81,42 +116,45 @@ object GeminiAnalyzer {
                 .post(payload.toString().toRequestBody(JSON_MEDIA))
                 .build()
 
-            client.newCall(req).execute().use { res ->
-                val body = res.body?.string().orEmpty()
-                if (!res.isSuccessful) {
-                    val errMsg = try {
-                        JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                    } catch (_: Exception) {
-                        ""
+            try {
+                client.newCall(req).execute().use { res ->
+                    val body = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) {
+                        val errMsg = try {
+                            JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                        lastError = if (errMsg.isNotBlank()) "Gemini Error (${res.code}): $errMsg" else "HTTP ${res.code}"
+                        if (res.code == 503 || res.code == 429 || res.code == 404) {
+                            return@use
+                        }
+                        throw IllegalStateException(lastError)
                     }
-                    lastError = if (errMsg.isNotBlank()) "Gemini Error (${res.code}): $errMsg" else "HTTP ${res.code}"
-                    if (res.code == 503 || res.code == 429 || res.code == 404) {
-                        // جرّب الموديل الاحتياطي التالي تلقائياً
-                        return@use
-                    }
-                    throw IllegalStateException(lastError)
-                }
 
-                val root = JSONObject(body)
-                val candidates = root.optJSONArray("candidates")
-                    ?: run {
-                        lastError = "لم يرجع Gemini أي رد"
-                        return@use
+                    val root = JSONObject(body)
+                    val candidates = root.optJSONArray("candidates")
+                        ?: run {
+                            lastError = "لم يرجع Gemini أي رد"
+                            return@use
+                        }
+                    val content = candidates.optJSONObject(0)?.optJSONObject("content")
+                    val respParts = content?.optJSONArray("parts")
+                    val out = StringBuilder()
+                    if (respParts != null) {
+                        for (i in 0 until respParts.length()) {
+                            val t = respParts.optJSONObject(i)?.optString("text", "").orEmpty()
+                            if (t.isNotBlank()) out.append(t)
+                        }
                     }
-                val content = candidates.optJSONObject(0)?.optJSONObject("content")
-                val respParts = content?.optJSONArray("parts")
-                val out = StringBuilder()
-                if (respParts != null) {
-                    for (i in 0 until respParts.length()) {
-                        val t = respParts.optJSONObject(i)?.optString("text", "").orEmpty()
-                        if (t.isNotBlank()) out.append(t)
+                    val result = out.toString().trim()
+                    if (result.isNotEmpty()) {
+                        return@withContext result
                     }
+                    lastError = "الرد من Gemini فارغ"
                 }
-                val result = out.toString().trim()
-                if (result.isNotEmpty()) {
-                    return@withContext result
-                }
-                lastError = "الرد من Gemini فارغ"
+            } catch (e: java.io.IOException) {
+                lastError = "timeout: ${e.message ?: "انتهت مهلة الاتصال"}"
             }
         }
 
