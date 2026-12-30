@@ -3318,6 +3318,63 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        fun formatGeminiText(raw: String): CharSequence {
+            val sb = android.text.SpannableStringBuilder()
+            val lines = raw.lines()
+            val headingPrefixes = listOf("📝", "🔬", "🧠", "🩺", "📋", "⚠️", "💡", "1)", "2)", "3)", "4)", "5)", "6)")
+            lines.forEachIndexed { idx, line ->
+                val start = sb.length
+                val trimmed = line.trim()
+                sb.append(line)
+                val end = sb.length
+                when {
+                    headingPrefixes.any { trimmed.startsWith(it) } -> {
+                        sb.setSpan(
+                            android.text.style.ForegroundColorSpan(Color.parseColor("#34D399")),
+                            start, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        sb.setSpan(
+                            android.text.style.StyleSpan(Typeface.BOLD),
+                            start, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        sb.setSpan(
+                            android.text.style.RelativeSizeSpan(1.06f),
+                            start, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                    trimmed.startsWith("س:") -> {
+                        sb.setSpan(
+                            android.text.style.ForegroundColorSpan(Color.parseColor("#38BDF8")),
+                            start, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        sb.setSpan(
+                            android.text.style.StyleSpan(Typeface.BOLD),
+                            start, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                    trimmed.startsWith("ج:") -> {
+                        val labelEnd = (start + line.indexOf("ج:") + 2).coerceAtMost(end)
+                        sb.setSpan(
+                            android.text.style.ForegroundColorSpan(Color.parseColor("#C4B5FD")),
+                            start, labelEnd, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        sb.setSpan(
+                            android.text.style.StyleSpan(Typeface.BOLD),
+                            start, labelEnd, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                    trimmed.startsWith("────") -> {
+                        sb.setSpan(
+                            android.text.style.ForegroundColorSpan(Color.parseColor("#475569")),
+                            start, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
+                if (idx < lines.lastIndex) sb.append('\n')
+            }
+            return sb
+        }
+
         fun runGeminiAnalysis(apiKey: String) {
             statusTv.text = "جارِ تحليل الريكوست بواسطة Gemini..."
             statusTv.setTextColor(Color.parseColor("#C4B5FD"))
@@ -3328,7 +3385,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val analysis = GeminiAnalyzer.analyzeAttachment(apiKey, bytes, rawText)
                     arabicText = analysis
-                    translatedTv.text = analysis
+                    translatedTv.text = formatGeminiText(analysis)
                     statusTv.text = "تم التحليل بواسطة Gemini بنجاح ✨"
                     statusTv.setTextColor(Color.parseColor("#34D399"))
                     scroll.scrollTo(0, 0)
@@ -3530,7 +3587,7 @@ class MainActivity : AppCompatActivity() {
                                 "س: $q\nج: $answer"
                             }
                             arabicText = combined
-                            translatedTv.text = combined
+                            translatedTv.text = formatGeminiText(combined)
                             statusTv.text = "تمت الإجابة بواسطة Gemini ✨"
                             statusTv.setTextColor(Color.parseColor("#34D399"))
                             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
