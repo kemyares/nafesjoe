@@ -2918,54 +2918,100 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // Pinch-to-zoom, drag/pan, and double-tap zoom state
+        // Smooth focal-point pinch-to-zoom, active-pointer pan, and animated double-tap zoom
         var currentScale = 1f
         var translateX = 0f
         var translateY = 0f
         var lastTouchX = 0f
         var lastTouchY = 0f
+        var activePointerId = android.view.MotionEvent.INVALID_POINTER_ID
         var isDragging = false
+        var zoomAnimator: android.animation.ValueAnimator? = null
 
-        fun applyTransform() {
-            val maxTx = (imgView.width * (currentScale - 1f)) / 2f
-            val maxTy = (imgView.height * (currentScale - 1f)) / 2f
-            translateX = translateX.coerceIn(-maxTx, maxTx)
-            translateY = translateY.coerceIn(-maxTy, maxTy)
+        fun applyTransform(clamp: Boolean = true) {
+            if (clamp) {
+                val effScale = currentScale.coerceAtLeast(1f)
+                val maxTx = (imgView.width * (effScale - 1f)) / 2f
+                val maxTy = (imgView.height * (effScale - 1f)) / 2f
+                translateX = translateX.coerceIn(-maxTx, maxTx)
+                translateY = translateY.coerceIn(-maxTy, maxTy)
+            }
             imgView.scaleX = currentScale
             imgView.scaleY = currentScale
             imgView.translationX = translateX
             imgView.translationY = translateY
         }
 
+        fun animateZoomTo(targetScale: Float, targetTx: Float, targetTy: Float, durationMs: Long = 220L) {
+            zoomAnimator?.cancel()
+            val startScale = currentScale
+            val startTx = translateX
+            val startTy = translateY
+            zoomAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = durationMs
+                interpolator = android.view.animation.DecelerateInterpolator()
+                addUpdateListener { anim ->
+                    val f = anim.animatedValue as Float
+                    currentScale = startScale + (targetScale - startScale) * f
+                    translateX = startTx + (targetTx - startTx) * f
+                    translateY = startTy + (targetTy - startTy) * f
+                    applyTransform(clamp = false)
+                }
+                start()
+            }
+        }
+
         val scaleDetector = android.view.ScaleGestureDetector(
             this,
             object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
-                    val next = (currentScale * detector.scaleFactor).coerceIn(1f, 5f)
-                    currentScale = next
-                    if (currentScale <= 1.01f) {
-                        currentScale = 1f
-                        translateX = 0f
-                        translateY = 0f
-                    }
-                    applyTransform()
+                override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
+                    zoomAnimator?.cancel()
                     return true
                 }
+
+                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                    val prevScale = currentScale
+                    val nextScale = (prevScale * detector.scaleFactor).coerceIn(0.85f, 6f)
+                    val scaleRatio = nextScale / prevScale
+                    // Keep the focal point between the user's fingers anchored
+                    val dx = detector.focusX - imgView.width / 2f
+                    val dy = detector.focusY - imgView.height / 2f
+                    translateX = (translateX - dx) * scaleRatio + dx
+                    translateY = (translateY - dy) * scaleRatio + dy
+                    currentScale = nextScale
+                    applyTransform(clamp = currentScale >= 1f)
+                    return true
+                }
+
+                override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
+                    if (currentScale < 1f) {
+                        animateZoomTo(1f, 0f, 0f, 200L)
+                    } else if (currentScale > 5f) {
+                        val ratio = 5f / currentScale
+                        animateZoomTo(5f, translateX * ratio, translateY * ratio, 180L)
+                    }
+                }
             }
-        )
+        ).apply {
+            isQuickScaleEnabled = false
+        }
 
         val gestureDetector = android.view.GestureDetector(
             this,
             object : android.view.GestureDetector.SimpleOnGestureListener() {
                 override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
                     if (currentScale > 1.2f) {
-                        currentScale = 1f
-                        translateX = 0f
-                        translateY = 0f
+                        animateZoomTo(1f, 0f, 0f)
                     } else {
-                        currentScale = 2.5f
+                        val targetScale = 2.75f
+                        val dx = e.x - imgView.width / 2f
+                        val dy = e.y - imgView.height / 2f
+                        val maxTx = (imgView.width * (targetScale - 1f)) / 2f
+                        val maxTy = (imgView.height * (targetScale - 1f)) / 2f
+                        val targetTx = (-dx * (targetScale - 1f)).coerceIn(-maxTx, maxTx)
+                        val targetTy = (-dy * (targetScale - 1f)).coerceIn(-maxTy, maxTy)
+                        animateZoomTo(targetScale, targetTx, targetTy)
                     }
-                    applyTransform()
                     return true
                 }
             }
@@ -2976,21 +3022,42 @@ class MainActivity : AppCompatActivity() {
             gestureDetector.onTouchEvent(event)
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    lastTouchX = event.rawX
-                    lastTouchY = event.rawY
+                    zoomAnimator?.cancel()
+                    activePointerId = event.getPointerId(0)
+                    lastTouchX = event.x
+                    lastTouchY = event.y
                     isDragging = true
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     if (isDragging && !scaleDetector.isInProgress && currentScale > 1f) {
-                        translateX += event.rawX - lastTouchX
-                        translateY += event.rawY - lastTouchY
-                        applyTransform()
+                        val idx = event.findPointerIndex(activePointerId)
+                        if (idx >= 0) {
+                            val x = event.getX(idx)
+                            val y = event.getY(idx)
+                            translateX += x - lastTouchX
+                            translateY += y - lastTouchY
+                            applyTransform(clamp = true)
+                            lastTouchX = x
+                            lastTouchY = y
+                        }
                     }
-                    lastTouchX = event.rawX
-                    lastTouchY = event.rawY
+                }
+                android.view.MotionEvent.ACTION_POINTER_UP -> {
+                    val pointerIndex = event.actionIndex
+                    val pointerId = event.getPointerId(pointerIndex)
+                    if (pointerId == activePointerId) {
+                        val newIndex = if (pointerIndex == 0) 1 else 0
+                        activePointerId = event.getPointerId(newIndex)
+                        lastTouchX = event.getX(newIndex)
+                        lastTouchY = event.getY(newIndex)
+                    }
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    activePointerId = android.view.MotionEvent.INVALID_POINTER_ID
                     isDragging = false
+                    if (currentScale < 1f) {
+                        animateZoomTo(1f, 0f, 0f, 200L)
+                    }
                 }
             }
             true
