@@ -74,50 +74,30 @@ object GeminiAnalyzer {
         if (key.isEmpty()) return@withContext false to "المفتاح فارغ"
 
         val startMs = System.currentTimeMillis()
-        val payload = JSONObject().put(
-            "contents",
-            JSONArray().put(
-                JSONObject().put(
-                    "parts",
-                    JSONArray().put(JSONObject().put("text", "OK"))
-                )
-            )
-        ).put(
-            "generationConfig",
-            JSONObject().put("maxOutputTokens", 16)
-        )
+        val url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=5&key=$key"
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .build()
 
-        val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
-        var lastError = "تعذر الاتصال"
-
-        for (model in models) {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
-            val req = Request.Builder()
-                .url(url)
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
-            try {
-                testClient.newCall(req).execute().use { res ->
-                    val body = res.body?.string().orEmpty()
-                    val elapsed = System.currentTimeMillis() - startMs
-                    if (res.isSuccessful) {
-                        return@withContext true to "المفتاح شغال ✅ ($model — ${elapsed}ms)"
-                    }
-                    val errMsg = try {
-                        JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                    } catch (_: Exception) {
-                        ""
-                    }
-                    lastError = if (errMsg.isNotBlank()) "خطأ (${res.code}): $errMsg" else "HTTP ${res.code}"
-                    if (res.code == 400 || res.code == 401 || res.code == 403) {
-                        return@withContext false to lastError
-                    }
+        try {
+            testClient.newCall(req).execute().use { res ->
+                val body = res.body?.string().orEmpty()
+                val elapsed = System.currentTimeMillis() - startMs
+                if (res.isSuccessful) {
+                    return@withContext true to "المفتاح متصل وشغال ✅ (${elapsed}ms)"
                 }
-            } catch (e: java.io.IOException) {
-                lastError = "انتهت مهلة الاتصال: ${e.message ?: "timeout"}"
+                val errMsg = try {
+                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                } catch (_: Exception) {
+                    ""
+                }
+                val msg = if (errMsg.isNotBlank()) "خطأ (${res.code}): $errMsg" else "HTTP ${res.code}"
+                false to msg
             }
+        } catch (e: java.io.IOException) {
+            false to "انتهت مهلة الاتصال: ${e.message ?: "timeout"}"
         }
-        false to lastError
     }
 
     suspend fun analyzeAttachment(
