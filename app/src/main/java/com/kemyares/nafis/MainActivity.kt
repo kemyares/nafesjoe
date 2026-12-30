@@ -1831,12 +1831,172 @@ class MainActivity : AppCompatActivity() {
             showWidgetStyleSheet()
         })
 
+        val gemKeysCount = GeminiAnalyzer.parseKeys(prefs.getString("gemini_api_key", "").orEmpty()).size
+        val hasBackupKey = prefs.getString("ai_backup_key", "").orEmpty().isNotBlank()
+        val aiBadge = when {
+            gemKeysCount > 0 && hasBackupKey -> "$gemKeysCount+1"
+            gemKeysCount > 0 -> "$gemKeysCount مفتاح"
+            hasBackupKey -> "احتياطي"
+            else -> "إضافة"
+        }
+        container.addView(makeSheetOptionRow(
+            "مفاتيح الذكاء الاصطناعي (AI Keys)",
+            "مفاتيح Gemini المتعددة + OpenRouter / Groq / OpenAI + اختبار الاتصال",
+            iconKind = "gear",
+            iconColor = Palette.PURPLE_TEXT,
+            trailingText = aiBadge,
+            trailingBg = Palette.PURPLE_SOFT_BG,
+            trailingColor = Palette.PURPLE_TEXT
+        ) {
+            dialog.dismiss()
+            showAiKeysSettingsSheet()
+        })
+
         container.addView(makeSheetOptionRow(
             "نسخ احتياطي واستعادة (Backup)", "حفظ أو استرجاع الدبابيس والإعدادات والقوالب والبونص", iconKind = "copy",
             iconColor = Palette.BLUE_TEXT, trailingText = "فتح"
         ) { dialog.dismiss(); showBackupRestoreSheet() })
 
         dialog.show()
+    }
+
+    private fun showAiKeysSettingsSheet(onSaved: (() -> Unit)? = null) {
+        val (kSheet, kBox) = createBottomSheet(
+            "إعدادات مفاتيح AI 🔑",
+            "يمكنك إضافة أكثر من مفتاح Gemini (كل مفتاح في سطر) + مزوّد AI احتياطي"
+        )
+        val gemLabel = TextView(this).apply {
+            text = "مفاتيح Gemini API (كل مفتاح في سطر)"
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        val gemInput = EditText(this).apply {
+            setText(prefs.getString("gemini_api_key", "").orEmpty())
+            hint = "AIzaSy...\nAIzaSy..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            textSize = 12.5f
+            minLines = 2
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        kBox.addView(gemLabel)
+        kBox.addView(gemInput)
+
+        var selectedProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty().ifBlank { "OPENROUTER" }
+        val provLabel = TextView(this).apply {
+            text = "مزوّد AI احتياطي (يعمل تلقائياً عند فشل Gemini)"
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6))
+        }
+        kBox.addView(provLabel)
+
+        val provRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val provChips = mutableMapOf<String, ActionChip>()
+        fun refreshProvChips() {
+            provChips.forEach { (id, chip) ->
+                val active = id == selectedProvider
+                chip.root.background = roundedBg(if (active) "#7C3AED" else Palette.SURFACE_ELEV, 8f, if (active) null else Palette.BORDER_LIGHT, 1)
+                chip.label.setTextColor(Color.parseColor(if (active) "#FFFFFF" else Palette.TEXT_SECONDARY))
+            }
+        }
+        listOf("OPENROUTER" to "OpenRouter", "GROQ" to "Groq", "OPENAI" to "OpenAI").forEachIndexed { i, (id, label) ->
+            val ch = makeChip(label, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_SECONDARY, null, 11, 11.5f, 8, 7, 8f)
+            provChips[id] = ch
+            provRow.addView(ch.root.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i < 2) marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    selectedProvider = id
+                    refreshProvChips()
+                }
+            })
+        }
+        refreshProvChips()
+        kBox.addView(provRow)
+
+        val bkInput = EditText(this).apply {
+            setText(prefs.getString("ai_backup_key", "").orEmpty())
+            hint = "sk-or-... أو gsk_... أو sk-..."
+            setSingleLine(true)
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            textSize = 12.5f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        kBox.addView(bkInput)
+
+        val testResultTv = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(8))
+        }
+        kBox.addView(testResultTv)
+
+        val kBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val saveBtn = makeChip(if (onSaved != null) "حفظ وتحليل" else "حفظ", "#10B981", null, "#FFFFFF", null, 12, 12.5f, 8, 9, 9f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(6) }
+        }
+        val testBtn = makeChip("اختبار الكل", "#7C3AED", null, "#FFFFFF", null, 12, 12f, 8, 9, 9f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        }
+        val closeBtn = makeChip("إلغاء", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 8, 9, 9f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
+        }
+        kBtnRow.addView(saveBtn.root)
+        kBtnRow.addView(testBtn.root)
+        kBtnRow.addView(closeBtn.root)
+        kBox.addView(kBtnRow)
+
+        closeBtn.root.setOnClickListener { kSheet.dismiss() }
+        saveBtn.root.setOnClickListener {
+            val gk = gemInput.text.toString().trim()
+            val bk = bkInput.text.toString().trim()
+            prefs.edit()
+                .putString("gemini_api_key", gk)
+                .putString("ai_backup_provider", selectedProvider)
+                .putString("ai_backup_key", bk)
+                .apply()
+            Toast.makeText(this, "تم حفظ مفاتيح AI بنجاح", Toast.LENGTH_SHORT).show()
+            kSheet.dismiss()
+            if (gk.isNotEmpty() || bk.isNotEmpty()) onSaved?.invoke()
+        }
+        testBtn.root.setOnClickListener {
+            val gk = gemInput.text.toString().trim()
+            val bk = bkInput.text.toString().trim()
+            testResultTv.visibility = View.VISIBLE
+            testResultTv.text = "جارِ اختبار المفاتيح..."
+            testResultTv.setTextColor(Color.parseColor("#C4B5FD"))
+            uiScope.launch {
+                val (ok, msg) = GeminiAnalyzer.testApiKeys(gk, selectedProvider, bk)
+                testResultTv.text = msg
+                testResultTv.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
+            }
+        }
+        kSheet.show()
     }
 
     private fun showThemePickerSheet() {
