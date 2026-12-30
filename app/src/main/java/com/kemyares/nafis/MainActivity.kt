@@ -3165,9 +3165,14 @@ class MainActivity : AppCompatActivity() {
 
         val scroll = android.widget.ScrollView(this).apply {
             isNestedScrollingEnabled = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
-            setOnTouchListener { v, _ ->
-                v.parent?.requestDisallowInterceptTouchEvent(true)
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+            val h = (resources.displayMetrics.heightPixels * 0.55f).toInt().coerceAtLeast(dp(360))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+            setOnTouchListener { v, event ->
+                if (event.action == android.view.MotionEvent.ACTION_DOWN || event.action == android.view.MotionEvent.ACTION_MOVE) {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                }
                 false
             }
         }
@@ -3259,7 +3264,64 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
             setOnClickListener { sheet.dismiss() }
         })
+        val lensRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        }
+        lensRow.addView(makeChip("فتح في Google Lens", "#4F46E5", null, "#FFFFFF", "external", 12, 12f, 8, 9, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                try {
+                    val dir = java.io.File(cacheDir, "shared_images").apply { mkdirs() }
+                    val file = java.io.File(dir, "nafis_lens_$index.jpg")
+                    file.writeBytes(bytes)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "$packageName.fileprovider",
+                        file
+                    )
+                    val lensIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        setPackage("com.google.ar.lens")
+                    }
+                    try {
+                        startActivity(lensIntent)
+                    } catch (_: Exception) {
+                        val googleIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/jpeg"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            setPackage("com.google.android.googlequicksearchbox")
+                        }
+                        try {
+                            startActivity(googleIntent)
+                        } catch (_: Exception) {
+                            val chooser = Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/jpeg"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                },
+                                "فتح الصورة في Google Lens"
+                            )
+                            startActivity(chooser)
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("MainActivity", "Failed to open attachment in Google Lens", e)
+                    Toast.makeText(this@MainActivity, "تعذر فتح الصورة في Google Lens", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        box.addView(lensRow)
         box.addView(btnRow)
+        sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
+        sheet.behavior.isDraggable = false
         sheet.show()
 
         uiScope.launch {
