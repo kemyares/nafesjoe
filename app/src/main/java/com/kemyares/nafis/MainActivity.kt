@@ -2863,7 +2863,8 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0B0F17"))
-            setPadding(dp(12), dp(16), dp(12), dp(16))
+            fitsSystemWindows = true
+            setPadding(dp(12), dp(40), dp(12), dp(18))
         }
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3132,69 +3133,144 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAttachmentInLensOrTranslate(url: String, bytes: ByteArray, index: Int) {
-        try {
-            val cleanPath = url.substringBefore("?").lowercase(Locale.ENGLISH)
-            val ext = when {
-                cleanPath.endsWith(".png") -> "png"
-                cleanPath.endsWith(".webp") -> "webp"
-                cleanPath.endsWith(".gif") -> "gif"
-                else -> "jpg"
-            }
-            val mime = when (ext) {
-                "png" -> "image/png"
-                "webp" -> "image/webp"
-                "gif" -> "image/gif"
-                else -> "image/jpeg"
-            }
-            val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
-            val file = java.io.File(dir, "nafis_lens_${System.currentTimeMillis()}_$index.$ext")
-            file.writeBytes(bytes)
-            val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+        val (sheet, box) = createBottomSheet(
+            "قراءة وترجمة المرفق #$index",
+            "استخراج النص وترجمته داخل التطبيق"
+        )
 
-            fun buildImageSendIntent(): Intent {
-                return Intent(Intent.ACTION_SEND).apply {
-                    type = mime
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = android.content.ClipData.newRawUri("attachment", uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val statusTv = TextView(this).apply {
+            text = "جارِ قراءة النص من الصورة..."
+            setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            textSize = 12.5f
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        box.addView(statusTv)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320))
+        }
+        val contentCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        contentCol.addView(TextView(this).apply {
+            text = "النص المستخرج (اضغط مطولاً للتحديد والنسخ):"
+            setTextColor(Color.parseColor(Palette.BLUE_TEXT))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val extractedTv = TextView(this).apply {
+            text = "..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 12.5f
+            setLineSpacing(dpF(2f), 1f)
+            setTextIsSelectable(true)
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        contentCol.addView(extractedTv)
+
+        contentCol.addView(TextView(this).apply {
+            text = "الترجمة العربية:"
+            setTextColor(Color.parseColor("#34D399"))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val translatedTv = TextView(this).apply {
+            text = "جارِ الترجمة..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 13f
+            setLineSpacing(dpF(3f), 1f)
+            setTextIsSelectable(true)
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        contentCol.addView(translatedTv)
+
+        scroll.addView(contentCol)
+        box.addView(scroll)
+
+        var rawText = ""
+        var arabicText = ""
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+        btnRow.addView(makeChip("نسخ النص", Palette.BLUE, null, "#FFFFFF", "copy", 11, 11.5f, 6, 9, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                if (rawText.isNotBlank()) {
+                    copyToClipboard("ExtractedText", rawText)
+                    Toast.makeText(this@MainActivity, "تم نسخ النص الأصلي", Toast.LENGTH_SHORT).show()
                 }
             }
+        })
+        btnRow.addView(makeChip("نسخ الترجمة", "#10B981", null, "#FFFFFF", "copy", 11, 11.5f, 6, 9, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                if (arabicText.isNotBlank()) {
+                    copyToClipboard("TranslatedText", arabicText)
+                    Toast.makeText(this@MainActivity, "تم نسخ الترجمة العربية", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 11, 11.5f, 6, 9, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
+            setOnClickListener { sheet.dismiss() }
+        })
+        box.addView(btnRow)
+        sheet.show()
 
-            val (sheet, box) = createBottomSheet("قراءة وترجمة المرفق #$index", "اختر طريقة قراءة النص أو ترجمته")
-            box.addView(makeSheetOptionRow("تعرف على النص وتحديده (Google Lens)", iconKind = "search", iconColor = "#A78BFA") {
-                sheet.dismiss()
-                val candidates = listOf("com.google.ar.lens", "com.google.android.googlequicksearchbox")
-                var launched = false
-                for (pkg in candidates) {
-                    try {
-                        val intent = buildImageSendIntent().apply { setPackage(pkg) }
-                        startActivity(intent)
-                        launched = true
-                        break
-                    } catch (_: Exception) {
-                    }
+        uiScope.launch {
+            try {
+                val bmp = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }
-                if (!launched) {
-                    startActivity(Intent.createChooser(buildImageSendIntent(), "فتح باستخدام Google Lens"))
+                if (bmp == null) {
+                    statusTv.text = "تعذر قراءة الصورة (ربما ملف PDF)."
+                    extractedTv.text = "لا يوجد نص مستخرج."
+                    translatedTv.text = "—"
+                    return@launch
                 }
-            })
-            box.addView(makeSheetOptionRow("ترجمة الصورة (Google Translate)", iconKind = "globe", iconColor = Palette.BLUE_TEXT) {
-                sheet.dismiss()
-                try {
-                    val intent = buildImageSendIntent().apply { setPackage("com.google.android.apps.translate") }
-                    startActivity(intent)
+
+                rawText = InAppOcrTranslator.extractText(bmp)
+                if (rawText.isBlank()) {
+                    statusTv.text = "لم يتم العثور على نص واضح في الصورة."
+                    extractedTv.text = "—"
+                    translatedTv.text = "—"
+                    return@launch
+                }
+
+                extractedTv.text = rawText
+                statusTv.text = "تم استخراج النص • جارِ الترجمة للعربية..."
+
+                arabicText = try {
+                    InAppOcrTranslator.translateToArabic(rawText)
                 } catch (_: Exception) {
-                    try {
-                        // Fallback: let the user pick any translate/OCR app via system chooser
-                        startActivity(Intent.createChooser(buildImageSendIntent(), "اختر تطبيق الترجمة"))
-                    } catch (_: Exception) {
-                        Toast.makeText(this, "يرجى تثبيت تطبيق Google Translate", Toast.LENGTH_SHORT).show()
-                    }
+                    ""
                 }
-            })
-            sheet.show()
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذر تجهيز الصورة لـ Google Lens / Translate", Toast.LENGTH_SHORT).show()
+
+                if (arabicText.isNotBlank()) {
+                    translatedTv.text = arabicText
+                    statusTv.text = "تم الاستخراج والترجمة بنجاح ✅"
+                } else {
+                    translatedTv.text = "تعذرت الترجمة حالياً — تأكد من الاتصال بالإنترنت."
+                    statusTv.text = "تم استخراج النص بنجاح (تعذرت الترجمة)."
+                }
+            } catch (_: Exception) {
+                statusTv.text = "حدث خطأ أثناء قراءة النص من الصورة."
+                extractedTv.text = "—"
+                translatedTv.text = "—"
+            }
         }
     }
 

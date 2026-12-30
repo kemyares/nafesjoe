@@ -60,6 +60,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
 
+    // التعرف على النص داخل التطبيق (In-App OCR)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
     // اختبارات الوحدة (Unit Tests)
     testImplementation("junit:junit:4.13.2")
 }
