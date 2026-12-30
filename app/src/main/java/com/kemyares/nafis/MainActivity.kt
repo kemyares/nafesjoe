@@ -3270,8 +3270,8 @@ class MainActivity : AppCompatActivity() {
                 topMargin = dp(8)
             }
         }
-        lensRow.addView(makeChip("فتح في Google Lens", "#4F46E5", null, "#FFFFFF", "external", 12, 12f, 8, 9, 9f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lensRow.addView(makeChip("Google Lens", "#4F46E5", null, "#FFFFFF", "external", 12, 12f, 6, 9, 9f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
                 try {
                     val dir = java.io.File(cacheDir, "shared_images").apply { mkdirs() }
@@ -3315,6 +3315,80 @@ class MainActivity : AppCompatActivity() {
                     android.util.Log.w("MainActivity", "Failed to open attachment in Google Lens", e)
                     Toast.makeText(this@MainActivity, "تعذر فتح الصورة في Google Lens", Toast.LENGTH_SHORT).show()
                 }
+            }
+        })
+
+        fun runGeminiAnalysis(apiKey: String) {
+            statusTv.text = "جارِ تحليل الريكوست بواسطة Gemini..."
+            statusTv.setTextColor(Color.parseColor("#C4B5FD"))
+            showArabicTab = true
+            updateTabUi()
+            translatedTv.text = "جارِ التحليل الطبي بواسطة Gemini..."
+            uiScope.launch {
+                try {
+                    val analysis = GeminiAnalyzer.analyzeAttachment(apiKey, bytes, rawText)
+                    arabicText = analysis
+                    translatedTv.text = analysis
+                    statusTv.text = "تم التحليل بواسطة Gemini بنجاح ✨"
+                    statusTv.setTextColor(Color.parseColor("#34D399"))
+                    scroll.scrollTo(0, 0)
+                } catch (e: Exception) {
+                    android.util.Log.w("MainActivity", "Gemini analysis failed", e)
+                    translatedTv.text = "تعذر التحليل: ${e.message ?: "خطأ غير معروف"}"
+                    statusTv.text = "فشل التحليل عبر Gemini"
+                    statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+                }
+            }
+        }
+
+        val geminiChip = makeChip("تحليل بـ Gemini ✨", "#7C3AED", null, "#FFFFFF", null, 12, 12f, 6, 9, 9f)
+        lensRow.addView(geminiChip.root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f)
+            setOnClickListener {
+                val savedKey = prefs.getString("gemini_api_key", "").orEmpty().trim()
+                if (savedKey.isNotEmpty()) {
+                    runGeminiAnalysis(savedKey)
+                } else {
+                    val input = EditText(this@MainActivity).apply {
+                        hint = "AIzaSy..."
+                        setSingleLine(true)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("مفتاح Gemini API")
+                        .setMessage("الصق مفتاح Gemini API الخاص بك (من Google AI Studio) لتحليل الريكوستات والتقارير تلقائياً:")
+                        .setView(input)
+                        .setPositiveButton("حفظ وتحليل") { _, _ ->
+                            val k = input.text.toString().trim()
+                            if (k.isNotEmpty()) {
+                                prefs.edit().putString("gemini_api_key", k).apply()
+                                runGeminiAnalysis(k)
+                            } else {
+                                Toast.makeText(this@MainActivity, "أدخل مفتاحاً صحيحاً", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .setNegativeButton("إلغاء", null)
+                        .show()
+                }
+            }
+            setOnLongClickListener {
+                val currentKey = prefs.getString("gemini_api_key", "").orEmpty()
+                val input = EditText(this@MainActivity).apply {
+                    setText(currentKey)
+                    hint = "AIzaSy..."
+                    setSingleLine(true)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("تعديل مفتاح Gemini API")
+                    .setView(input)
+                    .setPositiveButton("حفظ") { _, _ ->
+                        prefs.edit().putString("gemini_api_key", input.text.toString().trim()).apply()
+                        Toast.makeText(this@MainActivity, "تم حفظ المفتاح", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+                true
             }
         })
         box.addView(lensRow)
