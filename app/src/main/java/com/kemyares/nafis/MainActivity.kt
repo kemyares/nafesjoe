@@ -3381,10 +3381,22 @@ class MainActivity : AppCompatActivity() {
                 }
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("تعديل مفتاح Gemini API")
+                    .setMessage("يمكنك اختبار المفتاح مباشرة للتأكد من أنه متصل ويعمل.")
                     .setView(input)
                     .setPositiveButton("حفظ") { _, _ ->
                         prefs.edit().putString("gemini_api_key", input.text.toString().trim()).apply()
                         Toast.makeText(this@MainActivity, "تم حفظ المفتاح", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("اختبار المفتاح") { _, _ ->
+                        val k = input.text.toString().trim()
+                        statusTv.text = "جارِ اختبار مفتاح Gemini..."
+                        statusTv.setTextColor(Color.parseColor("#C4B5FD"))
+                        uiScope.launch {
+                            val (ok, msg) = GeminiAnalyzer.testApiKey(k)
+                            statusTv.text = msg
+                            statusTv.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                        }
                     }
                     .setNegativeButton("إلغاء", null)
                     .show()

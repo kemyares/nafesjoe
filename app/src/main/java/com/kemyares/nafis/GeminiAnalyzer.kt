@@ -19,7 +19,14 @@ object GeminiAnalyzer {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private val testClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
@@ -28,7 +35,7 @@ object GeminiAnalyzer {
         return try {
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
-            val maxDim = 1280
+            val maxDim = 1024
             var sample = 1
             while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
                 sample *= 2
@@ -49,13 +56,70 @@ object GeminiAnalyzer {
                 )
             } else bmp
             val baos = java.io.ByteArrayOutputStream()
-            finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, baos)
+            finalBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, baos)
             if (finalBmp !== bmp) finalBmp.recycle()
             bmp.recycle()
             baos.toByteArray()
         } catch (_: Exception) {
             rawBytes
         }
+    }
+
+    /**
+     * اختبار سريع لمفتاح Gemini API للتأكد من الاتصال والموديل المتاح.
+     * يرجع Pair(success, message).
+     */
+    suspend fun testApiKey(apiKey: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) return@withContext false to "المفتاح فارغ"
+
+        val startMs = System.currentTimeMillis()
+        val payload = JSONObject().put(
+            "contents",
+            JSONArray().put(
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", "OK"))
+                )
+            )
+        ).put(
+            "generationConfig",
+            JSONObject()
+                .put("maxOutputTokens", 16)
+                .put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        )
+
+        val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")
+        var lastError = "تعذر الاتصال"
+
+        for (model in models) {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            try {
+                testClient.newCall(req).execute().use { res ->
+                    val body = res.body?.string().orEmpty()
+                    val elapsed = System.currentTimeMillis() - startMs
+                    if (res.isSuccessful) {
+                        return@withContext true to "المفتاح شغال ✅ ($model — ${elapsed}ms)"
+                    }
+                    val errMsg = try {
+                        JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    lastError = if (errMsg.isNotBlank()) "خطأ (${res.code}): $errMsg" else "HTTP ${res.code}"
+                    if (res.code == 400 || res.code == 401 || res.code == 403) {
+                        return@withContext false to lastError
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                lastError = "انتهت مهلة الاتصال: ${e.message ?: "timeout"}"
+            }
+        }
+        false to lastError
     }
 
     suspend fun analyzeAttachment(
@@ -67,17 +131,16 @@ object GeminiAnalyzer {
         require(key.isNotEmpty()) { "مفتاح Gemini API غير موجود" }
 
         val prompt = buildString {
-            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح ودقة.")
+            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
             appendLine("اقرأ كل ما هو مكتوب داخل الصورة بعناية، ثم أجب بالعربية بالتنسيق التالي:")
-            appendLine("1) نص الصورة كما هو (قراءة دقيقة لكل المكتوب في الريكوست/التقرير):")
+            appendLine("1) نص الصورة كما هو:")
             appendLine("2) نوع الفحص / المطلوب:")
-            appendLine("3) تحليل وملخص الحالة أو الشكوى بالعربية:")
-            appendLine("4) أهم الملاحظات للفني (وهل توجد علامات عاجلة أو حاجة لصبغة/تحضير خاص؟):")
-            appendLine("5) ترجمة عربية واضحة لأهم المصطلحات الطبية إن وجدت.")
+            appendLine("3) ملخص الحالة أو الشكوى بالعربية:")
+            appendLine("4) ملاحظات للفني (صبغة/تحضير/عاجل):")
             if (extractedText.isNotBlank()) {
                 appendLine()
                 appendLine("نص مستخرج مسبقاً للمساعدة:")
-                appendLine(extractedText.take(2500))
+                appendLine(extractedText.take(2000))
             }
         }
 
@@ -97,19 +160,23 @@ object GeminiAnalyzer {
             }
         }
 
-        val payload = JSONObject().put(
-            "contents",
-            JSONArray().put(JSONObject().put("parts", parts))
-        )
-
         val models = listOf(
-            "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
+            "gemini-2.5-flash",
             "gemini-3.8-flash"
         )
         var lastError = "فشل الاتصال بـ Gemini"
 
         for (model in models) {
+            val genConfig = JSONObject().put("maxOutputTokens", 900)
+            if (model.startsWith("gemini-2.5")) {
+                // إيقاف الـ thinking حتى يرد الموديل بسرعة (2-4 ثواني) بدون استهلاك وقت أو tokens
+                genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            }
+            val payload = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                .put("generationConfig", genConfig)
+
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
             val req = Request.Builder()
                 .url(url)
@@ -154,7 +221,7 @@ object GeminiAnalyzer {
                     lastError = "الرد من Gemini فارغ"
                 }
             } catch (e: java.io.IOException) {
-                lastError = "timeout: ${e.message ?: "انتهت مهلة الاتصال"}"
+                lastError = "انتهت مهلة الاتصال ($model): ${e.message ?: "timeout"}"
             }
         }
 
