@@ -108,27 +108,30 @@ object GeminiAnalyzer {
             }
         }
 
-        if (backupKey.isNotBlank()) {
+        val backupKeys = parseKeys(backupKey)
+        if (backupKeys.isNotEmpty()) {
             val (endpoint, _) = backupEndpointAndModel(backupProvider)
-            val startMs = System.currentTimeMillis()
             val modelsUrl = endpoint.replace("/chat/completions", "/models")
-            val req = Request.Builder()
-                .url(modelsUrl)
-                .header("Authorization", "Bearer ${backupKey.trim()}")
-                .get()
-                .build()
-            try {
-                testClient.newCall(req).execute().use { res ->
-                    val elapsed = System.currentTimeMillis() - startMs
-                    if (res.isSuccessful) {
-                        anyOk = true
-                        lines.add("$backupProvider: شغال ✅ (${elapsed}ms)")
-                    } else {
-                        lines.add("$backupProvider: خطأ HTTP ${res.code}")
+            backupKeys.forEachIndexed { idx, bk ->
+                val startMs = System.currentTimeMillis()
+                val req = Request.Builder()
+                    .url(modelsUrl)
+                    .header("Authorization", "Bearer $bk")
+                    .get()
+                    .build()
+                try {
+                    testClient.newCall(req).execute().use { res ->
+                        val elapsed = System.currentTimeMillis() - startMs
+                        if (res.isSuccessful) {
+                            anyOk = true
+                            lines.add("$backupProvider #${idx + 1}: شغال ✅ (${elapsed}ms)")
+                        } else {
+                            lines.add("$backupProvider #${idx + 1}: خطأ HTTP ${res.code}")
+                        }
                     }
+                } catch (_: java.io.IOException) {
+                    lines.add("$backupProvider #${idx + 1}: timeout")
                 }
-            } catch (_: java.io.IOException) {
-                lines.add("$backupProvider: timeout")
             }
         }
 
@@ -275,9 +278,9 @@ object GeminiAnalyzer {
             }
         }
 
-        // Fallback لمزوّد AI احتياطي (OpenRouter / Groq / OpenAI)
-        val bk = backupKey.trim()
-        if (bk.isNotEmpty()) {
+        // Fallback لمزوّد AI احتياطي (OpenRouter / Groq / OpenAI) مع دعم عدة مفاتيح
+        val backupKeys = parseKeys(backupKey)
+        if (backupKeys.isNotEmpty()) {
             val (endpoint, model) = backupEndpointAndModel(backupProvider)
             val contentArr = JSONArray().apply {
                 put(JSONObject().put("type", "text").put("text", prompt))
@@ -298,34 +301,36 @@ object GeminiAnalyzer {
                         JSONObject().put("role", "user").put("content", contentArr)
                     )
                 )
-            val req = Request.Builder()
-                .url(endpoint)
-                .header("Authorization", "Bearer $bk")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
-            try {
-                client.newCall(req).execute().use { res ->
-                    val body = res.body?.string().orEmpty()
-                    if (!res.isSuccessful) {
-                        val errMsg = try {
-                            JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                        } catch (_: Exception) { "" }
-                        lastError = if (errMsg.isNotBlank()) "$backupProvider (${res.code}): $errMsg" else "$backupProvider HTTP ${res.code}"
-                    } else {
-                        val text = JSONObject(body)
-                            .optJSONArray("choices")
-                            ?.optJSONObject(0)
-                            ?.optJSONObject("message")
-                            ?.optString("content", "")
-                            .orEmpty()
-                            .replace("**", "")
-                            .replace("###", "")
-                            .trim()
-                        if (text.isNotEmpty()) return text
+            for (bk in backupKeys) {
+                val req = Request.Builder()
+                    .url(endpoint)
+                    .header("Authorization", "Bearer $bk")
+                    .post(payload.toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                try {
+                    client.newCall(req).execute().use { res ->
+                        val body = res.body?.string().orEmpty()
+                        if (!res.isSuccessful) {
+                            val errMsg = try {
+                                JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                            } catch (_: Exception) { "" }
+                            lastError = if (errMsg.isNotBlank()) "$backupProvider (${res.code}): $errMsg" else "$backupProvider HTTP ${res.code}"
+                        } else {
+                            val text = JSONObject(body)
+                                .optJSONArray("choices")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("message")
+                                ?.optString("content", "")
+                                .orEmpty()
+                                .replace("**", "")
+                                .replace("###", "")
+                                .trim()
+                            if (text.isNotEmpty()) return text
+                        }
                     }
+                } catch (_: java.io.IOException) {
+                    lastError = "$backupProvider timeout"
                 }
-            } catch (e: java.io.IOException) {
-                lastError = "$backupProvider timeout"
             }
         }
 
