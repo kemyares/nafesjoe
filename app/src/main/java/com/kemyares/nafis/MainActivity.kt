@@ -2893,6 +2893,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+        topBar.addView(makeChip("Lens", "#7C3AED", null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                uiScope.launch {
+                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
+                    if (bytes == null || bytes.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "تعذر تحميل الصورة لفتح Lens", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    currentBytes = bytes
+                    openAttachmentInLensOrTranslate(url, bytes, index)
+                }
+            }
+        })
         topBar.addView(makeChip("حفظ", "#10B981", null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -3103,6 +3117,73 @@ class MainActivity : AppCompatActivity() {
             } else {
                 infoTv.text = "هذا المرفق ليس صورة أو تعذر عرضه داخل التطبيق.\nاستخدم زر (حفظ) أو (متصفح)."
             }
+        }
+    }
+
+    private fun openAttachmentInLensOrTranslate(url: String, bytes: ByteArray, index: Int) {
+        try {
+            val cleanPath = url.substringBefore("?").lowercase(Locale.ENGLISH)
+            val ext = when {
+                cleanPath.endsWith(".png") -> "png"
+                cleanPath.endsWith(".webp") -> "webp"
+                cleanPath.endsWith(".gif") -> "gif"
+                else -> "jpg"
+            }
+            val mime = when (ext) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/jpeg"
+            }
+            val dir = java.io.File(cacheDir, "exports").apply { mkdirs() }
+            val file = java.io.File(dir, "nafis_lens_${System.currentTimeMillis()}_$index.$ext")
+            file.writeBytes(bytes)
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+
+            val options = arrayOf(
+                "تعرف على النص وتحديده (Google Lens)",
+                "ترجمة النص في الصورة (Google Translate)"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("قراءة وترجمة المرفق #$index")
+                .setItems(options) { _, which ->
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    if (which == 0) {
+                        val candidates = listOf("com.google.ar.lens", "com.google.android.googlequicksearchbox")
+                        var launched = false
+                        for (pkg in candidates) {
+                            try {
+                                intent.setPackage(pkg)
+                                startActivity(intent)
+                                launched = true
+                                break
+                            } catch (_: Exception) {
+                            }
+                        }
+                        if (!launched) {
+                            intent.setPackage(null)
+                            startActivity(Intent.createChooser(intent, "فتح باستخدام Google Lens"))
+                        }
+                    } else {
+                        try {
+                            intent.setPackage("com.google.android.apps.translate")
+                            startActivity(intent)
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://translate.google.com/")))
+                            } catch (_: Exception) {
+                                Toast.makeText(this, "يرجى تثبيت تطبيق Google Translate", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+                .show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر تجهيز الصورة لـ Google Lens / Translate", Toast.LENGTH_SHORT).show()
         }
     }
 
