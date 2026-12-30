@@ -2859,7 +2859,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAttachmentPreviewDialog(url: String, preloadedBytes: ByteArray?, index: Int) {
-        val dlg = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val dlg = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0B0F17"))
