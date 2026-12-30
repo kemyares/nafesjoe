@@ -1861,49 +1861,115 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAiKeysSettingsSheet(onSaved: (() -> Unit)? = null) {
-        val (kSheet, kBox) = createBottomSheet(
-            "إعدادات مفاتيح AI 🔑",
-            "يمكنك إضافة أكثر من مفتاح Gemini (كل مفتاح في سطر) + مزوّد AI احتياطي"
-        )
-        val gemLabel = TextView(this).apply {
-            text = "مفاتيح Gemini API (كل مفتاح في سطر)"
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(2), 0, dp(4))
+        val page = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar).apply {
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.parseColor(bgHex)))
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        val gemInput = EditText(this).apply {
-            setText(prefs.getString("gemini_api_key", "").orEmpty())
-            hint = "AIzaSy...\nAIzaSy..."
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(bgHex))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+
+        // Top Header Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor(surfaceHex))
+            setPadding(dp(12), dp(14), dp(12), dp(12))
+        }
+        val backChip = makeChip("رجوع", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_PRIMARY, null, 12, 12f, 10, 6, 8f)
+        val titleTv = TextView(this).apply {
+            text = "مفاتيح الذكاء الاصطناعي 🔑"
             setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
-            textSize = 12.5f
-            minLines = 2
-            maxLines = 5
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8); marginEnd = dp(8)
             }
         }
-        kBox.addView(gemLabel)
-        kBox.addView(gemInput)
+        val topSaveChip = makeChip("حفظ", "#10B981", null, "#FFFFFF", null, 12, 12f, 12, 6, 8f)
+        topBar.addView(backChip.root)
+        topBar.addView(titleTv)
+        topBar.addView(topSaveChip.root)
+        root.addView(topBar)
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(Palette.BORDER))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        })
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(24))
+        }
+        scroll.addView(body)
+        root.addView(scroll)
+
+        body.addView(TextView(this).apply {
+            text = "أضف كل مفتاح في خانة مستقلة. عند ضغط أو انتهاء حصة أي مفتاح، ينتقل التطبيق تلقائياً للمفتاح التالي."
+            setTextColor(Color.parseColor(Palette.TEXT_MUTED))
+            textSize = 12f
+            setPadding(0, 0, 0, dp(14))
+        })
+
+        val geminiInputs = mutableListOf<String>()
+        geminiInputs.addAll(GeminiAnalyzer.parseKeys(prefs.getString("gemini_api_key", "").orEmpty()))
+        if (geminiInputs.isEmpty()) geminiInputs.add("")
+
+        val backupInputs = mutableListOf<String>()
+        backupInputs.addAll(GeminiAnalyzer.parseKeys(prefs.getString("ai_backup_key", "").orEmpty()))
+        if (backupInputs.isEmpty()) backupInputs.add("")
 
         var selectedProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty().ifBlank { "OPENROUTER" }
-        val provLabel = TextView(this).apply {
-            text = "مزوّد AI احتياطي (يعمل تلقائياً عند فشل Gemini)"
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(6))
+
+        val geminiEditRefs = mutableListOf<EditText>()
+        val backupEditRefs = mutableListOf<EditText>()
+
+        fun syncCurrentValues() {
+            geminiInputs.clear()
+            geminiEditRefs.forEach { geminiInputs.add(it.text.toString().trim()) }
+            backupInputs.clear()
+            backupEditRefs.forEach { backupInputs.add(it.text.toString().trim()) }
         }
-        kBox.addView(provLabel)
+
+        // Section 1: Gemini Keys
+        body.addView(TextView(this).apply {
+            text = "مفاتيح Gemini API"
+            setTextColor(Color.parseColor("#34D399"))
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        })
+        val geminiListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(geminiListContainer)
+
+        val addGeminiBtn = makeChip("+ إضافة مفتاح Gemini جديد", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, "#34D399", null, 12, 12f, 10, 9, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4); bottomMargin = dp(18)
+            }
+        }
+        body.addView(addGeminiBtn.root)
+
+        // Section 2: Backup AI Provider
+        body.addView(TextView(this).apply {
+            text = "مزوّد AI احتياطي (يعمل تلقائياً عند فشل Gemini)"
+            setTextColor(Color.parseColor("#C4B5FD"))
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        })
 
         val provRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(10)
             }
         }
         val provChips = mutableMapOf<String, ActionChip>()
@@ -1928,75 +1994,227 @@ class MainActivity : AppCompatActivity() {
             })
         }
         refreshProvChips()
-        kBox.addView(provRow)
+        body.addView(provRow)
 
-        val bkInput = EditText(this).apply {
-            setText(prefs.getString("ai_backup_key", "").orEmpty())
-            hint = "sk-or-... أو gsk_... أو sk-..."
-            setSingleLine(true)
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
-            textSize = 12.5f
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(10)
+        val backupListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(backupListContainer)
+
+        val addBackupBtn = makeChip("+ إضافة مفتاح احتياطي جديد", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, "#C4B5FD", null, 12, 12f, 10, 9, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4); bottomMargin = dp(16)
             }
         }
-        kBox.addView(bkInput)
+        body.addView(addBackupBtn.root)
 
-        val testResultTv = TextView(this).apply {
+        val globalResultTv = TextView(this).apply {
             textSize = 12f
             setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
             visibility = View.GONE
-            setPadding(0, 0, 0, dp(8))
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
         }
-        kBox.addView(testResultTv)
+        body.addView(globalResultTv)
 
-        val kBtnRow = LinearLayout(this).apply {
+        fun buildKeyCard(
+            badgeText: String,
+            badgeColor: String,
+            initialVal: String,
+            hintText: String,
+            isGemini: Boolean,
+            index: Int,
+            editRefs: MutableList<EditText>,
+            rerender: () -> Unit
+        ): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(Palette.SURFACE_ALT, 12f, Palette.BORDER_LIGHT, 1)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(10)
+                }
+            }
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+            }
+            val badge = TextView(this).apply {
+                text = badgeText
+                setTextColor(Color.parseColor(badgeColor))
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val testOneChip = makeChip("اختبار", Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_PRIMARY, null, 11, 11f, 10, 4, 7f)
+            val delChip = makeChip("حذف", "#3B1820", "#7F1D1D", Palette.RED_TEXT, null, 11, 11f, 10, 4, 7f)
+            header.addView(badge)
+            header.addView(testOneChip.root.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(6)
+                }
+            })
+            header.addView(delChip.root)
+            card.addView(header)
+
+            val et = EditText(this).apply {
+                setText(initialVal)
+                hint = hintText
+                setSingleLine(true)
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+                textSize = 12.5f
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = roundedBg(bgHex, 8f, Palette.BORDER, 1)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            editRefs.add(et)
+            card.addView(et)
+
+            val statusLine = TextView(this).apply {
+                textSize = 11.5f
+                visibility = View.GONE
+                setPadding(0, dp(6), 0, 0)
+            }
+            card.addView(statusLine)
+
+            testOneChip.root.setOnClickListener {
+                val k = et.text.toString().trim()
+                statusLine.visibility = View.VISIBLE
+                statusLine.text = "جارِ الاختبار..."
+                statusLine.setTextColor(Color.parseColor("#C4B5FD"))
+                uiScope.launch {
+                    val (ok, msg) = if (isGemini) {
+                        GeminiAnalyzer.testApiKeys(k, selectedProvider, "")
+                    } else {
+                        GeminiAnalyzer.testApiKeys("", selectedProvider, k)
+                    }
+                    statusLine.text = msg
+                    statusLine.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
+                }
+            }
+            delChip.root.setOnClickListener {
+                syncCurrentValues()
+                if (isGemini) {
+                    if (geminiInputs.size > 1) geminiInputs.removeAt(index) else geminiInputs[0] = ""
+                } else {
+                    if (backupInputs.size > 1) backupInputs.removeAt(index) else backupInputs[0] = ""
+                }
+                rerender()
+            }
+            return card
+        }
+
+        fun renderBackupKeys() {
+            backupListContainer.removeAllViews()
+            backupEditRefs.clear()
+            backupInputs.forEachIndexed { idx, value ->
+                backupListContainer.addView(
+                    buildKeyCard(
+                        badgeText = "$selectedProvider #${idx + 1}",
+                        badgeColor = "#C4B5FD",
+                        initialVal = value,
+                        hintText = "sk-or-... أو gsk_... أو sk-...",
+                        isGemini = false,
+                        index = idx,
+                        editRefs = backupEditRefs,
+                        rerender = { renderBackupKeys() }
+                    )
+                )
+            }
+        }
+
+        fun renderGeminiKeys() {
+            geminiListContainer.removeAllViews()
+            geminiEditRefs.clear()
+            geminiInputs.forEachIndexed { idx, value ->
+                geminiListContainer.addView(
+                    buildKeyCard(
+                        badgeText = "Gemini #${idx + 1}",
+                        badgeColor = "#34D399",
+                        initialVal = value,
+                        hintText = "AIzaSy...",
+                        isGemini = true,
+                        index = idx,
+                        editRefs = geminiEditRefs,
+                        rerender = { renderGeminiKeys() }
+                    )
+                )
+            }
+        }
+
+        renderGeminiKeys()
+        renderBackupKeys()
+
+        addGeminiBtn.root.setOnClickListener {
+            syncCurrentValues()
+            geminiInputs.add("")
+            renderGeminiKeys()
+        }
+        addBackupBtn.root.setOnClickListener {
+            syncCurrentValues()
+            backupInputs.add("")
+            renderBackupKeys()
+        }
+
+        // Bottom Bar
+        val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setBackgroundColor(Color.parseColor(surfaceHex))
+            setPadding(dp(12), dp(10), dp(12), dp(12))
         }
-        val saveBtn = makeChip(if (onSaved != null) "حفظ وتحليل" else "حفظ", "#10B981", null, "#FFFFFF", null, 12, 12.5f, 8, 9, 9f).apply {
-            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(6) }
+        val testAllChip = makeChip("اختبار الكل", "#7C3AED", null, "#FFFFFF", null, 12, 13f, 10, 10, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
-        val testBtn = makeChip("اختبار الكل", "#7C3AED", null, "#FFFFFF", null, 12, 12f, 8, 9, 9f).apply {
-            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+        val saveAllChip = makeChip(if (onSaved != null) "حفظ وتحليل" else "حفظ الكل", "#10B981", null, "#FFFFFF", null, 12, 13f, 10, 10, 10f).apply {
+            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f)
         }
-        val closeBtn = makeChip("إلغاء", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 8, 9, 9f).apply {
-            root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
-        }
-        kBtnRow.addView(saveBtn.root)
-        kBtnRow.addView(testBtn.root)
-        kBtnRow.addView(closeBtn.root)
-        kBox.addView(kBtnRow)
+        bottomBar.addView(testAllChip.root)
+        bottomBar.addView(saveAllChip.root)
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(Palette.BORDER))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        })
+        root.addView(bottomBar)
 
-        closeBtn.root.setOnClickListener { kSheet.dismiss() }
-        saveBtn.root.setOnClickListener {
-            val gk = gemInput.text.toString().trim()
-            val bk = bkInput.text.toString().trim()
+        fun doSave() {
+            syncCurrentValues()
+            val gk = geminiInputs.filter { it.isNotBlank() }.joinToString("\n")
+            val bk = backupInputs.filter { it.isNotBlank() }.joinToString("\n")
             prefs.edit()
                 .putString("gemini_api_key", gk)
                 .putString("ai_backup_provider", selectedProvider)
                 .putString("ai_backup_key", bk)
                 .apply()
             Toast.makeText(this, "تم حفظ مفاتيح AI بنجاح", Toast.LENGTH_SHORT).show()
-            kSheet.dismiss()
+            page.dismiss()
             if (gk.isNotEmpty() || bk.isNotEmpty()) onSaved?.invoke()
         }
-        testBtn.root.setOnClickListener {
-            val gk = gemInput.text.toString().trim()
-            val bk = bkInput.text.toString().trim()
-            testResultTv.visibility = View.VISIBLE
-            testResultTv.text = "جارِ اختبار المفاتيح..."
-            testResultTv.setTextColor(Color.parseColor("#C4B5FD"))
+
+        backChip.root.setOnClickListener { page.dismiss() }
+        topSaveChip.root.setOnClickListener { doSave() }
+        saveAllChip.root.setOnClickListener { doSave() }
+        testAllChip.root.setOnClickListener {
+            syncCurrentValues()
+            val gk = geminiInputs.filter { it.isNotBlank() }.joinToString("\n")
+            val bk = backupInputs.filter { it.isNotBlank() }.joinToString("\n")
+            globalResultTv.visibility = View.VISIBLE
+            globalResultTv.text = "جارِ اختبار جميع المفاتيح..."
+            globalResultTv.setTextColor(Color.parseColor("#C4B5FD"))
             uiScope.launch {
                 val (ok, msg) = GeminiAnalyzer.testApiKeys(gk, selectedProvider, bk)
-                testResultTv.text = msg
-                testResultTv.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
+                globalResultTv.text = msg
+                globalResultTv.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
+                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        kSheet.show()
+
+        page.setContentView(root)
+        page.show()
     }
 
     private fun showThemePickerSheet() {
