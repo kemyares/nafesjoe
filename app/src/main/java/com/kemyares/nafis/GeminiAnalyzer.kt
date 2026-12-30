@@ -84,12 +84,10 @@ object GeminiAnalyzer {
             )
         ).put(
             "generationConfig",
-            JSONObject()
-                .put("maxOutputTokens", 16)
-                .put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            JSONObject().put("maxOutputTokens", 16)
         )
 
-        val models = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")
+        val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
         var lastError = "تعذر الاتصال"
 
         for (model in models) {
@@ -161,8 +159,7 @@ object GeminiAnalyzer {
         }
 
         val models = listOf(
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
             "gemini-3.8-flash"
         )
         var lastError = "فشل الاتصال بـ Gemini"
