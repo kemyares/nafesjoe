@@ -2787,11 +2787,139 @@ class MainActivity : AppCompatActivity() {
             details.consumables.forEach { item -> copyLines.add("• $item"); consBox.addView(TextView(this).apply { text = "• $item"; setTextColor(Color.parseColor(Palette.TEXT_PRIMARY)); textSize = 12f; setPadding(0, dp(3), 0, dp(3)) }) }
             container.addView(consBox)
         }
+        if (details.attachments.isNotEmpty()) {
+            val attBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
+                setPadding(dp(12), dp(8), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            }
+            attBox.addView(TextView(this).apply {
+                text = "المرفقات (${details.attachments.size})"
+                setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(8))
+            })
+            val hScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            details.attachments.forEachIndexed { idx, attUrl ->
+                val isPdf = attUrl.lowercase(Locale.ENGLISH).substringBefore("?").endsWith(".pdf")
+                val card = FrameLayout(this).apply {
+                    background = roundedBg(Palette.SURFACE_ELEV, 8f, Palette.BORDER, 1)
+                    layoutParams = LinearLayout.LayoutParams(dp(84), dp(84)).apply { marginEnd = dp(8) }
+                }
+                val imgView = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                }
+                val labelTv = TextView(this).apply {
+                    text = if (isPdf) "PDF ${idx + 1}" else "تحميل..."
+                    setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                }
+                card.addView(imgView)
+                card.addView(labelTv)
+                var loadedBytes: ByteArray? = null
+                if (!isPdf) {
+                    uiScope.launch {
+                        val bytes = repo.fetchAttachmentBytes(attUrl)
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val bmp = withContext(Dispatchers.Default) {
+                                try { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } catch (_: Exception) { null }
+                            }
+                            if (bmp != null) {
+                                loadedBytes = bytes
+                                imgView.setImageBitmap(bmp)
+                                labelTv.visibility = View.GONE
+                            } else {
+                                labelTv.text = "ملف ${idx + 1}"
+                            }
+                        } else {
+                            labelTv.text = "ملف ${idx + 1}"
+                        }
+                    }
+                }
+                card.setOnClickListener {
+                    showAttachmentPreviewDialog(attUrl, loadedBytes, idx + 1)
+                }
+                strip.addView(card)
+            }
+            hScroll.addView(strip)
+            attBox.addView(hScroll)
+            container.addView(attBox)
+        }
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnRow.addView(makeChip("نسخ التفاصيل", Palette.BLUE, null, "#FFFFFF", "copy", 12, 12f, 6, 9, 9f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f).apply { marginEnd = dp(6) }; setOnClickListener { copyToClipboard("CaseDetails", copyLines.joinToString("\n")); Toast.makeText(this@MainActivity, "تم نسخ التفاصيل", Toast.LENGTH_SHORT).show() } })
         btnRow.addView(makeChip("تحديث", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_PRIMARY, "refresh", 12, 12f, 6, 9, 9f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f).apply { marginEnd = dp(6) }; setOnClickListener { dialog.dismiss(); uiScope.launch { try { showDetailsSheet(c, repo.fetchCaseDetails(c.orderId, c.editUrl, forceRefresh = true)) } catch (_: SessionExpiredException) { markSessionExpired() } } } })
         btnRow.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 6, 9, 9f).root.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f); setOnClickListener { dialog.dismiss() } })
         container.addView(btnRow); dialog.show()
+    }
+
+    private fun showAttachmentPreviewDialog(url: String, preloadedBytes: ByteArray?, index: Int) {
+        val dlg = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B0F17"))
+            setPadding(dp(12), dp(16), dp(12), dp(16))
+        }
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        topBar.addView(TextView(this).apply {
+            text = "مرفق #$index"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        topBar.addView(makeChip("فتح بالمتصفح", Palette.BLUE, null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+            setOnClickListener {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        topBar.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_PRIMARY, null, 11, 11.5f, 8, 6, 8f).root.apply {
+            setOnClickListener { dlg.dismiss() }
+        })
+        root.addView(topBar)
+
+        val imgView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val infoTv = TextView(this).apply {
+            text = "جارِ تحميل المرفق..."
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 13f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        }
+        root.addView(imgView)
+        root.addView(infoTv)
+        dlg.setContentView(root)
+        dlg.show()
+
+        uiScope.launch {
+            val bytes = preloadedBytes ?: repo.fetchAttachmentBytes(url)
+            val bmp = if (bytes != null && bytes.isNotEmpty()) {
+                withContext(Dispatchers.Default) {
+                    try { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } catch (_: Exception) { null }
+                }
+            } else null
+            if (bmp != null) {
+                imgView.setImageBitmap(bmp)
+                infoTv.visibility = View.GONE
+            } else {
+                infoTv.text = "هذا المرفق ليس صورة أو تعذر عرضه داخل التطبيق.\nاستخدم زر (فتح بالمتصفح)."
+            }
+        }
     }
 
     private fun showShiftReportSheet() {

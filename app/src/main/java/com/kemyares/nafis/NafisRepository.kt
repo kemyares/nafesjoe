@@ -28,7 +28,8 @@ data class CaseDetails(
     val age: String? = null,
     val referringDoctor: String? = null,
     val requestTime: String? = null,
-    val consumables: List<String> = emptyList()
+    val consumables: List<String> = emptyList(),
+    val attachments: List<String> = emptyList()
 )
 
 class NafisRepository(private val cookieProvider: () -> String) {
@@ -301,14 +302,93 @@ class NafisRepository(private val cookieProvider: () -> String) {
             if (consumables.isNotEmpty()) break
         }
 
+        // 7. استخراج المرفقات (Attachments) مثل صور الروشتة/الطلب المرفوعة مع الحالة
+        val attachments = LinkedHashSet<String>()
+        fun addAttachmentUrl(raw: String?) {
+            if (raw.isNullOrBlank()) return
+            val cleaned = cleanUrl(raw)
+            if (cleaned.startsWith("data:", ignoreCase = true) || cleaned.startsWith("javascript:", ignoreCase = true)) return
+            val lower = cleaned.lowercase(Locale.ENGLISH)
+            if (lower.contains("/static/") || lower.contains("favicon") || lower.contains("logo") || lower.contains("avatar")) return
+            val abs = when {
+                cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true) -> cleaned
+                cleaned.startsWith("/") -> "https://omega.alnafis.com$cleaned"
+                else -> "https://omega.alnafis.com/$cleaned"
+            }
+            attachments.add(abs)
+        }
+
+        // أ. البحث حول كلمة Attachments / المرفقات
+        for (el in doc.select("*")) {
+            val own = el.ownText().trim()
+            if (own.contains("Attachments", ignoreCase = true) || own.contains("المرفقات")) {
+                val container = el.parent() ?: el
+                container.select("a[href]").forEach { a ->
+                    val href = a.attr("href")
+                    if (href.isNotBlank() && href != "#") addAttachmentUrl(href)
+                }
+                container.select("img[src]").forEach { img ->
+                    addAttachmentUrl(img.attr("src"))
+                }
+                el.nextElementSibling()?.let { sib ->
+                    sib.select("a[href]").forEach { a ->
+                        val href = a.attr("href")
+                        if (href.isNotBlank() && href != "#") addAttachmentUrl(href)
+                    }
+                    sib.select("img[src]").forEach { img ->
+                        addAttachmentUrl(img.attr("src"))
+                    }
+                }
+            }
+        }
+
+        // ب. بحث عام عن روابط وصور المرفقات (/media/ أو امتدادات الصور/PDF)
+        val fileExtRegex = Regex("""\.(jpe?g|png|webp|gif|pdf)(\?.*)?$""", RegexOption.IGNORE_CASE)
+        doc.select("a[href]").forEach { a ->
+            val href = a.attr("href").trim()
+            val lower = href.lowercase(Locale.ENGLISH)
+            if (lower.contains("/media/") || lower.contains("attachment") || lower.contains("upload") || fileExtRegex.containsMatchIn(href)) {
+                addAttachmentUrl(href)
+            }
+        }
+        doc.select("img[src]").forEach { img ->
+            val src = img.attr("src").trim()
+            val lower = src.lowercase(Locale.ENGLISH)
+            if (lower.contains("/media/") || lower.contains("attachment") || lower.contains("upload")) {
+                addAttachmentUrl(src)
+            }
+        }
+
         return CaseDetails(
             shareLink = shareLink,
             visitNote = visitNote,
             age = age,
             referringDoctor = referringDoctor,
             requestTime = requestTime,
-            consumables = consumables
+            consumables = consumables,
+            attachments = attachments.toList()
         )
+    }
+
+    suspend fun fetchAttachmentBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        val cookie = cookieProvider()
+        val req = Request.Builder()
+            .url(url)
+            .apply {
+                if (cookie.isNotBlank() && url.contains("alnafis.com", ignoreCase = true)) {
+                    header("Cookie", cookie)
+                }
+            }
+            .header("Referer", "https://omega.alnafis.com/his/patient_radiation_index/")
+            .build()
+        try {
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@withContext null
+                res.body?.bytes()
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun fetchCaseDetails(orderId: String, editUrl: String, forceRefresh: Boolean = false): CaseDetails =
@@ -343,7 +423,8 @@ class NafisRepository(private val cookieProvider: () -> String) {
                             details.age != null ||
                             details.referringDoctor != null ||
                             details.requestTime != null ||
-                            details.consumables.isNotEmpty()
+                            details.consumables.isNotEmpty() ||
+                            details.attachments.isNotEmpty()
                     if (hasAnyData) {
                         detailsCache[orderId] = details
                         return@withContext details
