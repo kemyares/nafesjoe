@@ -33,13 +33,13 @@ object GeminiAnalyzer {
         require(key.isNotEmpty()) { "مفتاح Gemini API غير موجود" }
 
         val prompt = buildString {
-            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
-            appendLine("حلّل هذه الصورة/الريكوست أو التقرير الطبي وأجب بالعربية بالتنسيق التالي:")
-            appendLine("1) نوع الفحص / المطلوب:")
-            appendLine("2) ملخص سريع للحالة أو الشكوى:")
-            appendLine("3) أهم الملاحظات أو النقاط المهمة للفني:")
-            appendLine("4) هل توجد علامات عاجلة أو تحتاج صبغة/تحضير خاص؟")
-            appendLine("5) ترجمة عربية واضحة للمصطلحات المهمة إن وجدت.")
+            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح ودقة.")
+            appendLine("اقرأ كل ما هو مكتوب داخل الصورة بعناية، ثم أجب بالعربية بالتنسيق التالي:")
+            appendLine("1) نص الصورة كما هو (قراءة دقيقة لكل المكتوب في الريكوست/التقرير):")
+            appendLine("2) نوع الفحص / المطلوب:")
+            appendLine("3) تحليل وملخص الحالة أو الشكوى بالعربية:")
+            appendLine("4) أهم الملاحظات للفني (وهل توجد علامات عاجلة أو حاجة لصبغة/تحضير خاص؟):")
+            appendLine("5) ترجمة عربية واضحة لأهم المصطلحات الطبية إن وجدت.")
             if (extractedText.isNotBlank()) {
                 appendLine()
                 appendLine("نص مستخرج مسبقاً للمساعدة:")
@@ -67,7 +67,7 @@ object GeminiAnalyzer {
             JSONArray().put(JSONObject().put("parts", parts))
         )
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$key"
         val req = Request.Builder()
             .url(url)
             .post(payload.toString().toRequestBody(JSON_MEDIA))
