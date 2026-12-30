@@ -110,7 +110,7 @@ object GeminiAnalyzer {
 
         val backupKeys = parseKeys(backupKey)
         if (backupKeys.isNotEmpty()) {
-            val (endpoint, _) = backupEndpointAndModel(backupProvider)
+            val (endpoint, _) = backupEndpointAndModels(backupProvider)
             val modelsUrl = endpoint.replace("/chat/completions", "/models")
             backupKeys.forEachIndexed { idx, bk ->
                 val startMs = System.currentTimeMillis()
@@ -138,10 +138,15 @@ object GeminiAnalyzer {
         anyOk to lines.joinToString("\n")
     }
 
-    private fun backupEndpointAndModel(provider: String): Pair<String, String> = when (provider.uppercase()) {
-        "GROQ" -> "https://api.groq.com/openai/v1/chat/completions" to "llama-3.2-11b-vision-preview"
-        "OPENAI" -> "https://api.openai.com/v1/chat/completions" to "gpt-4o-mini"
-        else -> "https://openrouter.ai/api/v1/chat/completions" to "google/gemini-2.0-flash-exp:free"
+    private fun backupEndpointAndModels(provider: String): Pair<String, List<String>> = when (provider.uppercase()) {
+        "GROQ" -> "https://api.groq.com/openai/v1/chat/completions" to listOf("llama-3.2-11b-vision-preview")
+        "OPENAI" -> "https://api.openai.com/v1/chat/completions" to listOf("gpt-4o-mini")
+        else -> "https://openrouter.ai/api/v1/chat/completions" to listOf(
+            "openrouter/free",
+            "google/gemini-2.0-flash-exp:free",
+            "meta-llama/llama-3.2-11b-vision-instruct:free",
+            "qwen/qwen2.5-vl-32b-instruct:free"
+        )
     }
 
     suspend fun analyzeAttachment(
@@ -281,7 +286,7 @@ object GeminiAnalyzer {
         // Fallback لمزوّد AI احتياطي (OpenRouter / Groq / OpenAI) مع دعم عدة مفاتيح
         val backupKeys = parseKeys(backupKey)
         if (backupKeys.isNotEmpty()) {
-            val (endpoint, model) = backupEndpointAndModel(backupProvider)
+            val (endpoint, models) = backupEndpointAndModels(backupProvider)
             val contentArr = JSONArray().apply {
                 put(JSONObject().put("type", "text").put("text", prompt))
                 if (b64.isNotEmpty()) {
@@ -292,44 +297,46 @@ object GeminiAnalyzer {
                     )
                 }
             }
-            val payload = JSONObject()
-                .put("model", model)
-                .put("max_tokens", 900)
-                .put(
-                    "messages",
-                    JSONArray().put(
-                        JSONObject().put("role", "user").put("content", contentArr)
-                    )
-                )
             for (bk in backupKeys) {
-                val req = Request.Builder()
-                    .url(endpoint)
-                    .header("Authorization", "Bearer $bk")
-                    .post(payload.toString().toRequestBody(JSON_MEDIA))
-                    .build()
-                try {
-                    client.newCall(req).execute().use { res ->
-                        val body = res.body?.string().orEmpty()
-                        if (!res.isSuccessful) {
-                            val errMsg = try {
-                                JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                            } catch (_: Exception) { "" }
-                            lastError = if (errMsg.isNotBlank()) "$backupProvider (${res.code}): $errMsg" else "$backupProvider HTTP ${res.code}"
-                        } else {
-                            val text = JSONObject(body)
-                                .optJSONArray("choices")
-                                ?.optJSONObject(0)
-                                ?.optJSONObject("message")
-                                ?.optString("content", "")
-                                .orEmpty()
-                                .replace("**", "")
-                                .replace("###", "")
-                                .trim()
-                            if (text.isNotEmpty()) return text
+                for (model in models) {
+                    val payload = JSONObject()
+                        .put("model", model)
+                        .put("max_tokens", 900)
+                        .put(
+                            "messages",
+                            JSONArray().put(
+                                JSONObject().put("role", "user").put("content", contentArr)
+                            )
+                        )
+                    val req = Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer $bk")
+                        .post(payload.toString().toRequestBody(JSON_MEDIA))
+                        .build()
+                    try {
+                        client.newCall(req).execute().use { res ->
+                            val body = res.body?.string().orEmpty()
+                            if (!res.isSuccessful) {
+                                val errMsg = try {
+                                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                                } catch (_: Exception) { "" }
+                                lastError = if (errMsg.isNotBlank()) "$backupProvider ($model / ${res.code}): $errMsg" else "$backupProvider HTTP ${res.code}"
+                            } else {
+                                val text = JSONObject(body)
+                                    .optJSONArray("choices")
+                                    ?.optJSONObject(0)
+                                    ?.optJSONObject("message")
+                                    ?.optString("content", "")
+                                    .orEmpty()
+                                    .replace("**", "")
+                                    .replace("###", "")
+                                    .trim()
+                                if (text.isNotEmpty()) return text
+                            }
                         }
+                    } catch (_: java.io.IOException) {
+                        lastError = "$backupProvider timeout ($model)"
                     }
-                } catch (_: java.io.IOException) {
-                    lastError = "$backupProvider timeout"
                 }
             }
         }
