@@ -2827,7 +2827,7 @@ class MainActivity : AppCompatActivity() {
                     uiScope.launch {
                         val bytes = repo.fetchAttachmentBytes(attUrl)
                         if (bytes != null && bytes.isNotEmpty()) {
-                            val bmp = withContext(Dispatchers.Default) {
+                            val bmp = kotlinx.coroutines.withContext(Dispatchers.Default) {
                                 try { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } catch (_: Exception) { null }
                             }
                             if (bmp != null) {
@@ -2909,7 +2909,7 @@ class MainActivity : AppCompatActivity() {
         uiScope.launch {
             val bytes = preloadedBytes ?: repo.fetchAttachmentBytes(url)
             val bmp = if (bytes != null && bytes.isNotEmpty()) {
-                withContext(Dispatchers.Default) {
+                kotlinx.coroutines.withContext(Dispatchers.Default) {
                     try { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } catch (_: Exception) { null }
                 }
             } else null
