@@ -49,6 +49,18 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- زر سريع في شريط الإشعارات (Quick Settings Tile) لتشغيل/إيقاف الشيفت -->
+        <service
+            android:name=".ShiftTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notif_nafis"
+            android:label="شيفت النفيس"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- مستقبل أزرار الإشعارات (كتم / إيقاف الشيفت) -->
         <receiver
             android:name=".NotificationActionReceiver"

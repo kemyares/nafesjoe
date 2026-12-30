@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -23,7 +24,22 @@ class ShiftMonitorService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
     private var pollingJob: Job? = null
 
+    private var shiftStartTimeMs: Long = 0L
+    private var shiftNewCasesCount: Int = 0
+    private var shiftEmergencyCount: Int = 0
+    private var summaryShown: Boolean = false
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (shiftStartTimeMs == 0L) {
+            shiftStartTimeMs = System.currentTimeMillis()
+            shiftNewCasesCount = 0
+            shiftEmergencyCount = 0
+            summaryShown = false
+            getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE).edit()
+                .putBoolean("live_shift_enabled", true)
+                .putLong("shift_started_at", shiftStartTimeMs)
+                .apply()
+        }
         startForegroundNotification()
         startPolling()
         return START_STICKY
@@ -56,8 +72,10 @@ class ShiftMonitorService : Service() {
 
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notif_nafis)
-            .setContentTitle("Nafis Monitor — وضع الشيفت شغال")
-            .setContentText("يتم فحص الحالات الجديدة كل دقيقة")
+            .setColor(Color.parseColor("#00B4D8"))
+            .setSubText("Nafis Monitor")
+            .setContentTitle("وضع الشيفت شغال")
+            .setContentText("يتم فحص الحالات الجديدة كل دقيقة • الجديدة: $shiftNewCasesCount")
             .setContentIntent(openAppPi)
             .addAction(0, "إيقاف", stopPi)
             .setOngoing(true)
@@ -90,6 +108,7 @@ class ShiftMonitorService : Service() {
 
                         val seenIds = prefs.getStringSet("seen_order_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
                         val isFirstRun = !prefs.getBoolean("initialized", false)
+                        var addedThisCycle = 0
 
                         for (c in cases) {
                             if (!seenIds.contains(c.orderId)) {
@@ -97,6 +116,9 @@ class ShiftMonitorService : Service() {
                                 val matchesFilter = (notifyModality == "ALL" || c.modality == notifyModality)
                                 if (!isFirstRun && notifEnabled && matchesFilter) {
                                     NotificationHelper.showNewCaseNotification(applicationContext, c)
+                                    shiftNewCasesCount++
+                                    if (c.isEmergency) shiftEmergencyCount++
+                                    addedThisCycle++
                                 }
                             }
                         }
@@ -107,6 +129,10 @@ class ShiftMonitorService : Service() {
                             .putStringSet("seen_order_ids", trimmedSeenIds)
                             .putBoolean("initialized", true)
                             .apply()
+
+                        if (addedThisCycle > 0) {
+                            startForegroundNotification()
+                        }
                     }
                 } catch (_: SessionExpiredException) {
                     prefs.edit()
@@ -123,7 +149,28 @@ class ShiftMonitorService : Service() {
         }
     }
 
+    private fun showSummaryIfNeeded() {
+        if (summaryShown || shiftStartTimeMs == 0L) return
+        summaryShown = true
+        val durationMin = ((System.currentTimeMillis() - shiftStartTimeMs) / 60_000L).coerceAtLeast(1L)
+        NotificationHelper.showShiftSummaryNotification(
+            applicationContext,
+            totalNewCases = shiftNewCasesCount,
+            emergencyCases = shiftEmergencyCount,
+            durationMinutes = durationMin
+        )
+        getSharedPreferences("nafis_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("live_shift_enabled", false)
+            .apply()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        showSummaryIfNeeded()
+        stopSelf()
+    }
+
     override fun onDestroy() {
+        showSummaryIfNeeded()
         serviceJob.cancel()
         super.onDestroy()
     }

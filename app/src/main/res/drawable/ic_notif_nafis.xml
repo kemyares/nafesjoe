@@ -4,11 +4,12 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Clean monochrome radiology / pulse frame icon for notifications -->
+    <!-- Outer rounded scan frame -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M5,3C3.9,3 3,3.9 3,5v3h2V5h3V3H5zM16,3v2h3v3h2V5c0,-1.1 -0.9,-2 -2,-2H16zM3,16v3c0,1.1 0.9,2 2,2h3v-2H5v-3H3zM19,16v3h-3v2h3c1.1,0 2,-0.9 2,-2v-3H19z" />
+        android:pathData="M5,2C3.35,2 2,3.35 2,5v3.5h2.2V5c0,-0.44 0.36,-0.8 0.8,-0.8h3.5V2H5zM15.5,2v2.2H19c0.44,0 0.8,0.36 0.8,0.8v3.5H22V5c0,-1.65 -1.35,-3 -3,-3h-3.5zM2,15.5V19c0,1.65 1.35,3 3,3h3.5v-2.2H5c-0.44,0 -0.8,-0.36 -0.8,-0.8v-3.5H2zM19.8,15.5V19c0,0.44 -0.36,0.8 -0.8,0.8h-3.5V22H19c1.65,0 3,-1.35 3,-3v-3.5h-2.2z" />
+    <!-- Medical pulse / N-wave emblem inside -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M7,12.5h2.2l1.3,-3.2 2,6.2 1.5,-3H17v-1.5h-3.9l-0.8,1.7 -1.8,-5.5 -2,4.3H7z" />
+        android:pathData="M5.5,12.8h2.6l1.5,-4.3 2.4,7.5 1.9,-4.6 1.1,1.4H18.5v-1.8h-2.6l-1.9,-2.4 -1.8,4.1 -2.3,-7.2 -2.6,5.5H5.5z" />
 </vector>
