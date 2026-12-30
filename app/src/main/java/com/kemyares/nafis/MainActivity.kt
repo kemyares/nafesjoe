@@ -3146,52 +3146,84 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(statusTv)
 
-        val scroll = android.widget.ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320))
-        }
-        val contentCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        contentCol.addView(TextView(this).apply {
-            text = "النص المستخرج (اضغط مطولاً للتحديد والنسخ):"
-            setTextColor(Color.parseColor(Palette.BLUE_TEXT))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(6))
-        })
-
-        val extractedTv = TextView(this).apply {
-            text = "..."
-            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 12.5f
-            setLineSpacing(dpF(2f), 1f)
-            setTextIsSelectable(true)
-            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+        var showArabicTab = true
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(8)
             }
         }
-        contentCol.addView(extractedTv)
-
-        contentCol.addView(TextView(this).apply {
-            text = "الترجمة العربية:"
-            setTextColor(Color.parseColor("#34D399"))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(6))
+        val arTabChip = makeChip("الترجمة العربية", "#10B981", null, "#FFFFFF", null, 12, 12f, 8, 8, 9f)
+        val rawTabChip = makeChip("النص الأصلي", Palette.SURFACE_ALT, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 8, 8, 9f)
+        tabRow.addView(arTabChip.root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
         })
+        tabRow.addView(rawTabChip.root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        box.addView(tabRow)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isNestedScrollingEnabled = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
+            setOnTouchListener { v, _ ->
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                false
+            }
+        }
+        val contentCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val translatedTv = TextView(this).apply {
             text = "جارِ الترجمة..."
             setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
-            textSize = 13f
+            textSize = 13.5f
+            setLineSpacing(dpF(4f), 1f)
+            setTextIsSelectable(true)
+            background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val extractedTv = TextView(this).apply {
+            text = "جارِ قراءة النص..."
+            setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+            textSize = 12.5f
             setLineSpacing(dpF(3f), 1f)
             setTextIsSelectable(true)
             background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER, 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         contentCol.addView(translatedTv)
+        contentCol.addView(extractedTv)
+
+        fun updateTabUi() {
+            if (showArabicTab) {
+                translatedTv.visibility = View.VISIBLE
+                extractedTv.visibility = View.GONE
+                arTabChip.root.background = roundedBg("#10B981", 9f, null, 0)
+                arTabChip.label.setTextColor(Color.WHITE)
+                rawTabChip.root.background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1)
+                rawTabChip.label.setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            } else {
+                translatedTv.visibility = View.GONE
+                extractedTv.visibility = View.VISIBLE
+                rawTabChip.root.background = roundedBg(Palette.BLUE, 9f, null, 0)
+                rawTabChip.label.setTextColor(Color.WHITE)
+                arTabChip.root.background = roundedBg(Palette.SURFACE_ALT, 9f, Palette.BORDER, 1)
+                arTabChip.label.setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+            }
+            scroll.scrollTo(0, 0)
+        }
+
+        arTabChip.root.setOnClickListener {
+            showArabicTab = true
+            updateTabUi()
+        }
+        rawTabChip.root.setOnClickListener {
+            showArabicTab = false
+            updateTabUi()
+        }
 
         scroll.addView(contentCol)
         box.addView(scroll)
