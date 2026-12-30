@@ -12,8 +12,9 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * تحليل صور الريكوست والتقارير الطبية باستخدام Gemini API
- * مباشرةً من التطبيق باستخدام مفتاح المستخدم (gemini_api_key).
+ * تحليل صور الريكوست والتقارير الطبية باستخدام:
+ * - أكثر من مفتاح Gemini API (تبديل تلقائي عند الضغط أو انتهاء الحصة)
+ * - مزوّد AI احتياطي (OpenRouter / Groq / OpenAI) عند فشل جميع مفاتيح Gemini
  */
 object GeminiAnalyzer {
 
@@ -30,6 +31,13 @@ object GeminiAnalyzer {
         .build()
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+    /** تحليل نص يحتوي على مفتاح واحد أو عدة مفاتيح (كل مفتاح في سطر أو مفصول بفاصلة) */
+    fun parseKeys(raw: String): List<String> =
+        raw.split(Regex("[,\\n\\r;]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
 
     private fun compressForUpload(rawBytes: ByteArray): ByteArray {
         return try {
@@ -66,48 +74,80 @@ object GeminiAnalyzer {
     }
 
     /**
-     * اختبار سريع لمفتاح Gemini API للتأكد من الاتصال والموديل المتاح.
-     * يرجع Pair(success, message).
+     * اختبار سريع لمفاتيح Gemini API (كل مفتاح على حدة) + المفتاح الاحتياطي إن وجد.
      */
-    suspend fun testApiKey(apiKey: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        val key = apiKey.trim()
-        if (key.isEmpty()) return@withContext false to "المفتاح فارغ"
+    suspend fun testApiKeys(
+        rawGeminiKeys: String,
+        backupProvider: String = "OPENROUTER",
+        backupKey: String = ""
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val keys = parseKeys(rawGeminiKeys)
+        val lines = mutableListOf<String>()
+        var anyOk = false
 
-        val startMs = System.currentTimeMillis()
-        val url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=5&key=$key"
-        val req = Request.Builder()
-            .url(url)
-            .get()
-            .build()
-
-        try {
-            testClient.newCall(req).execute().use { res ->
-                val body = res.body?.string().orEmpty()
-                val elapsed = System.currentTimeMillis() - startMs
-                if (res.isSuccessful) {
-                    return@withContext true to "المفتاح متصل وشغال ✅ (${elapsed}ms)"
-                }
-                val errMsg = try {
-                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                } catch (_: Exception) {
-                    ""
-                }
-                val msg = if (errMsg.isNotBlank()) "خطأ (${res.code}): $errMsg" else "HTTP ${res.code}"
-                false to msg
-            }
-        } catch (e: java.io.IOException) {
-            false to "انتهت مهلة الاتصال: ${e.message ?: "timeout"}"
+        if (keys.isEmpty() && backupKey.isBlank()) {
+            return@withContext false to "لا توجد مفاتيح مضافة"
         }
+
+        keys.forEachIndexed { idx, key ->
+            val startMs = System.currentTimeMillis()
+            val url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=5&key=$key"
+            val req = Request.Builder().url(url).get().build()
+            try {
+                testClient.newCall(req).execute().use { res ->
+                    val elapsed = System.currentTimeMillis() - startMs
+                    if (res.isSuccessful) {
+                        anyOk = true
+                        lines.add("Gemini #${idx + 1}: شغال ✅ (${elapsed}ms)")
+                    } else {
+                        lines.add("Gemini #${idx + 1}: خطأ HTTP ${res.code}")
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                lines.add("Gemini #${idx + 1}: timeout")
+            }
+        }
+
+        if (backupKey.isNotBlank()) {
+            val (endpoint, _) = backupEndpointAndModel(backupProvider)
+            val startMs = System.currentTimeMillis()
+            val modelsUrl = endpoint.replace("/chat/completions", "/models")
+            val req = Request.Builder()
+                .url(modelsUrl)
+                .header("Authorization", "Bearer ${backupKey.trim()}")
+                .get()
+                .build()
+            try {
+                testClient.newCall(req).execute().use { res ->
+                    val elapsed = System.currentTimeMillis() - startMs
+                    if (res.isSuccessful) {
+                        anyOk = true
+                        lines.add("$backupProvider: شغال ✅ (${elapsed}ms)")
+                    } else {
+                        lines.add("$backupProvider: خطأ HTTP ${res.code}")
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                lines.add("$backupProvider: timeout")
+            }
+        }
+
+        anyOk to lines.joinToString("\n")
+    }
+
+    private fun backupEndpointAndModel(provider: String): Pair<String, String> = when (provider.uppercase()) {
+        "GROQ" -> "https://api.groq.com/openai/v1/chat/completions" to "llama-3.2-11b-vision-preview"
+        "OPENAI" -> "https://api.openai.com/v1/chat/completions" to "gpt-4o-mini"
+        else -> "https://openrouter.ai/api/v1/chat/completions" to "google/gemini-2.0-flash-exp:free"
     }
 
     suspend fun analyzeAttachment(
         apiKey: String,
         imageBytes: ByteArray,
-        extractedText: String = ""
+        extractedText: String = "",
+        backupProvider: String = "OPENROUTER",
+        backupKey: String = ""
     ): String = withContext(Dispatchers.IO) {
-        val key = apiKey.trim()
-        require(key.isNotEmpty()) { "مفتاح Gemini API غير موجود" }
-
         val prompt = buildString {
             appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بأسلوب واضح ومنظّم ومبسّط.")
             appendLine("لا تستخدم علامات ** أو ### أو markdown في الإجابة.")
@@ -137,39 +177,23 @@ object GeminiAnalyzer {
             }
         }
 
-        val parts = JSONArray().apply {
-            put(JSONObject().put("text", prompt))
-            if (imageBytes.isNotEmpty()) {
-                val compressed = compressForUpload(imageBytes)
-                val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP)
-                put(
-                    JSONObject().put(
-                        "inline_data",
-                        JSONObject()
-                            .put("mime_type", "image/jpeg")
-                            .put("data", b64)
-                    )
-                )
-            }
-        }
-
-        return@withContext callGeminiWithFallback(key, parts)
+        return@withContext callWithAllProviders(apiKey, backupProvider, backupKey, prompt, imageBytes)
     }
 
     suspend fun askQuestion(
         apiKey: String,
         imageBytes: ByteArray,
         previousAnalysis: String,
-        question: String
+        question: String,
+        backupProvider: String = "OPENROUTER",
+        backupKey: String = ""
     ): String = withContext(Dispatchers.IO) {
-        val key = apiKey.trim()
-        require(key.isNotEmpty()) { "مفتاح Gemini API غير موجود" }
         val q = question.trim()
         require(q.isNotEmpty()) { "اكتب سؤالك أولاً" }
 
         val prompt = buildString {
             appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
-            appendLine("لا تستخدم علامات ** أو markdown في الإجابة.")
+            appendLine("لا تستخدم علامات ** أو ### أو markdown في الإجابة.")
             if (previousAnalysis.isNotBlank()) {
                 appendLine("التحليل السابق لهذه الحالة:")
                 appendLine(previousAnalysis.take(2000))
@@ -179,83 +203,129 @@ object GeminiAnalyzer {
             appendLine(q)
         }
 
-        val parts = JSONArray().apply {
-            put(JSONObject().put("text", prompt))
-            if (imageBytes.isNotEmpty()) {
-                val compressed = compressForUpload(imageBytes)
-                val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP)
-                put(
-                    JSONObject().put(
-                        "inline_data",
-                        JSONObject()
-                            .put("mime_type", "image/jpeg")
-                            .put("data", b64)
+        return@withContext callWithAllProviders(apiKey, backupProvider, backupKey, prompt, imageBytes)
+    }
+
+    private fun callWithAllProviders(
+        rawGeminiKeys: String,
+        backupProvider: String,
+        backupKey: String,
+        prompt: String,
+        imageBytes: ByteArray
+    ): String {
+        val keys = parseKeys(rawGeminiKeys)
+        val compressed = if (imageBytes.isNotEmpty()) compressForUpload(imageBytes) else ByteArray(0)
+        val b64 = if (compressed.isNotEmpty()) Base64.encodeToString(compressed, Base64.NO_WRAP) else ""
+
+        var lastError = "لا توجد مفاتيح AI مضافة"
+
+        if (keys.isNotEmpty()) {
+            val parts = JSONArray().apply {
+                put(JSONObject().put("text", prompt))
+                if (b64.isNotEmpty()) {
+                    put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", "image/jpeg")
+                                .put("data", b64)
+                        )
                     )
-                )
+                }
+            }
+
+            val models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+            for (key in keys) {
+                for (model in models) {
+                    val payload = JSONObject()
+                        .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                        .put("generationConfig", JSONObject().put("maxOutputTokens", 900))
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+                    val req = Request.Builder()
+                        .url(url)
+                        .post(payload.toString().toRequestBody(JSON_MEDIA))
+                        .build()
+                    try {
+                        client.newCall(req).execute().use { res ->
+                            val body = res.body?.string().orEmpty()
+                            if (!res.isSuccessful) {
+                                val errMsg = try {
+                                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                                } catch (_: Exception) { "" }
+                                lastError = if (errMsg.isNotBlank()) "Gemini (${res.code}): $errMsg" else "HTTP ${res.code}"
+                                // جرّب الموديل/المفتاح التالي تلقائياً
+                                return@use
+                            }
+                            val candidates = JSONObject(body).optJSONArray("candidates") ?: return@use
+                            val respParts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                            val out = StringBuilder()
+                            if (respParts != null) {
+                                for (i in 0 until respParts.length()) {
+                                    val t = respParts.optJSONObject(i)?.optString("text", "").orEmpty()
+                                    if (t.isNotBlank()) out.append(t)
+                                }
+                            }
+                            val result = out.toString().replace("**", "").replace("###", "").trim()
+                            if (result.isNotEmpty()) return result
+                        }
+                    } catch (e: java.io.IOException) {
+                        lastError = "timeout ($model)"
+                    }
+                }
             }
         }
 
-        return@withContext callGeminiWithFallback(key, parts)
-    }
-
-    private fun callGeminiWithFallback(key: String, parts: JSONArray): String {
-        val models = listOf(
-            "gemini-3.5-flash-lite",
-            "gemini-3.8-flash"
-        )
-        var lastError = "فشل الاتصال بـ Gemini"
-
-        for (model in models) {
-            val genConfig = JSONObject().put("maxOutputTokens", 900)
+        // Fallback لمزوّد AI احتياطي (OpenRouter / Groq / OpenAI)
+        val bk = backupKey.trim()
+        if (bk.isNotEmpty()) {
+            val (endpoint, model) = backupEndpointAndModel(backupProvider)
+            val contentArr = JSONArray().apply {
+                put(JSONObject().put("type", "text").put("text", prompt))
+                if (b64.isNotEmpty()) {
+                    put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64"))
+                    )
+                }
+            }
             val payload = JSONObject()
-                .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                .put("generationConfig", genConfig)
-
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+                .put("model", model)
+                .put("max_tokens", 900)
+                .put(
+                    "messages",
+                    JSONArray().put(
+                        JSONObject().put("role", "user").put("content", contentArr)
+                    )
+                )
             val req = Request.Builder()
-                .url(url)
+                .url(endpoint)
+                .header("Authorization", "Bearer $bk")
                 .post(payload.toString().toRequestBody(JSON_MEDIA))
                 .build()
-
             try {
                 client.newCall(req).execute().use { res ->
                     val body = res.body?.string().orEmpty()
                     if (!res.isSuccessful) {
                         val errMsg = try {
                             JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                        } catch (_: Exception) {
-                            ""
-                        }
-                        lastError = if (errMsg.isNotBlank()) "Gemini Error (${res.code}): $errMsg" else "HTTP ${res.code}"
-                        if (res.code == 503 || res.code == 429 || res.code == 404) {
-                            return@use
-                        }
-                        throw IllegalStateException(lastError)
+                        } catch (_: Exception) { "" }
+                        lastError = if (errMsg.isNotBlank()) "$backupProvider (${res.code}): $errMsg" else "$backupProvider HTTP ${res.code}"
+                    } else {
+                        val text = JSONObject(body)
+                            .optJSONArray("choices")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("message")
+                            ?.optString("content", "")
+                            .orEmpty()
+                            .replace("**", "")
+                            .replace("###", "")
+                            .trim()
+                        if (text.isNotEmpty()) return text
                     }
-
-                    val root = JSONObject(body)
-                    val candidates = root.optJSONArray("candidates")
-                        ?: run {
-                            lastError = "لم يرجع Gemini أي رد"
-                            return@use
-                        }
-                    val content = candidates.optJSONObject(0)?.optJSONObject("content")
-                    val respParts = content?.optJSONArray("parts")
-                    val out = StringBuilder()
-                    if (respParts != null) {
-                        for (i in 0 until respParts.length()) {
-                            val t = respParts.optJSONObject(i)?.optString("text", "").orEmpty()
-                            if (t.isNotBlank()) out.append(t)
-                        }
-                    }
-                    val result = out.toString().replace("**", "").trim()
-                    if (result.isNotEmpty()) {
-                        return result
-                    }
-                    lastError = "الرد من Gemini فارغ"
                 }
             } catch (e: java.io.IOException) {
-                lastError = "انتهت مهلة الاتصال ($model): ${e.message ?: "timeout"}"
+                lastError = "$backupProvider timeout"
             }
         }
 

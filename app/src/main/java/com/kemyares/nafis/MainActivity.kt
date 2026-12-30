@@ -3376,26 +3376,175 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun runGeminiAnalysis(apiKey: String) {
-            statusTv.text = "جارِ تحليل الريكوست بواسطة Gemini..."
+            val backupProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty()
+            val backupKey = prefs.getString("ai_backup_key", "").orEmpty().trim()
+            statusTv.text = "جارِ تحليل الريكوست بواسطة الذكاء الاصطناعي..."
             statusTv.setTextColor(Color.parseColor("#C4B5FD"))
             showArabicTab = true
             updateTabUi()
-            translatedTv.text = "جارِ التحليل الطبي بواسطة Gemini..."
+            translatedTv.text = "جارِ التحليل الطبي..."
             uiScope.launch {
                 try {
-                    val analysis = GeminiAnalyzer.analyzeAttachment(apiKey, bytes, rawText)
+                    val analysis = GeminiAnalyzer.analyzeAttachment(
+                        apiKey,
+                        bytes,
+                        rawText,
+                        backupProvider,
+                        backupKey
+                    )
                     arabicText = analysis
                     translatedTv.text = formatGeminiText(analysis)
-                    statusTv.text = "تم التحليل بواسطة Gemini بنجاح ✨"
+                    statusTv.text = "تم التحليل بنجاح ✨"
                     statusTv.setTextColor(Color.parseColor("#34D399"))
                     scroll.scrollTo(0, 0)
                 } catch (e: Exception) {
-                    android.util.Log.w("MainActivity", "Gemini analysis failed", e)
+                    android.util.Log.w("MainActivity", "AI analysis failed", e)
                     translatedTv.text = "تعذر التحليل: ${e.message ?: "خطأ غير معروف"}"
-                    statusTv.text = "فشل التحليل عبر Gemini"
+                    statusTv.text = "فشل التحليل"
                     statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
                 }
             }
+        }
+
+        fun showAiKeysSheet(autoRunAfterSave: Boolean = false) {
+            val (kSheet, kBox) = createBottomSheet(
+                "إعدادات مفاتيح AI 🔑",
+                "يمكنك إضافة أكثر من مفتاح Gemini (كل مفتاح في سطر) + مزوّد AI احتياطي"
+            )
+            val gemLabel = TextView(this@MainActivity).apply {
+                text = "مفاتيح Gemini API (كل مفتاح في سطر)"
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(2), 0, dp(4))
+            }
+            val gemInput = EditText(this@MainActivity).apply {
+                setText(prefs.getString("gemini_api_key", "").orEmpty())
+                hint = "AIzaSy...\nAIzaSy..."
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+                textSize = 12.5f
+                minLines = 2
+                maxLines = 5
+                gravity = Gravity.TOP or Gravity.START
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(12)
+                }
+            }
+            kBox.addView(gemLabel)
+            kBox.addView(gemInput)
+
+            var selectedProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty().ifBlank { "OPENROUTER" }
+            val provLabel = TextView(this@MainActivity).apply {
+                text = "مزوّد AI احتياطي (يعمل تلقائياً عند فشل Gemini)"
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(6))
+            }
+            kBox.addView(provLabel)
+
+            val provRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            val provChips = mutableMapOf<String, ActionChip>()
+            fun refreshProvChips() {
+                provChips.forEach { (id, chip) ->
+                    val active = id == selectedProvider
+                    chip.root.background = roundedBg(if (active) "#7C3AED" else Palette.SURFACE_ELEV, 8f, if (active) null else Palette.BORDER_LIGHT, 1)
+                    chip.label.setTextColor(Color.parseColor(if (active) "#FFFFFF" else Palette.TEXT_SECONDARY))
+                }
+            }
+            listOf("OPENROUTER" to "OpenRouter", "GROQ" to "Groq", "OPENAI" to "OpenAI").forEachIndexed { i, (id, label) ->
+                val ch = makeChip(label, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_SECONDARY, null, 11, 11.5f, 8, 7, 8f)
+                provChips[id] = ch
+                provRow.addView(ch.root.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (i < 2) marginEnd = dp(6)
+                    }
+                    setOnClickListener {
+                        selectedProvider = id
+                        refreshProvChips()
+                    }
+                })
+            }
+            refreshProvChips()
+            kBox.addView(provRow)
+
+            val bkInput = EditText(this@MainActivity).apply {
+                setText(prefs.getString("ai_backup_key", "").orEmpty())
+                hint = "sk-or-... أو gsk_... أو sk-..."
+                setSingleLine(true)
+                setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+                textSize = 12.5f
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(10)
+                }
+            }
+            kBox.addView(bkInput)
+
+            val testResultTv = TextView(this@MainActivity).apply {
+                textSize = 12f
+                setTextColor(Color.parseColor(Palette.TEXT_SECONDARY))
+                visibility = View.GONE
+                setPadding(0, 0, 0, dp(8))
+            }
+            kBox.addView(testResultTv)
+
+            val kBtnRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            val saveBtn = makeChip(if (autoRunAfterSave) "حفظ وتحليل" else "حفظ", "#10B981", null, "#FFFFFF", null, 12, 12.5f, 8, 9, 9f).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(6) }
+            }
+            val testBtn = makeChip("اختبار الكل", "#7C3AED", null, "#FFFFFF", null, 12, 12f, 8, 9, 9f).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            }
+            val closeBtn = makeChip("إلغاء", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12f, 8, 9, 9f).apply {
+                root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
+            }
+            kBtnRow.addView(saveBtn.root)
+            kBtnRow.addView(testBtn.root)
+            kBtnRow.addView(closeBtn.root)
+            kBox.addView(kBtnRow)
+
+            closeBtn.root.setOnClickListener { kSheet.dismiss() }
+            saveBtn.root.setOnClickListener {
+                val gk = gemInput.text.toString().trim()
+                val bk = bkInput.text.toString().trim()
+                prefs.edit()
+                    .putString("gemini_api_key", gk)
+                    .putString("ai_backup_provider", selectedProvider)
+                    .putString("ai_backup_key", bk)
+                    .apply()
+                Toast.makeText(this@MainActivity, "تم حفظ مفاتيح AI بنجاح", Toast.LENGTH_SHORT).show()
+                kSheet.dismiss()
+                if (autoRunAfterSave && (gk.isNotEmpty() || bk.isNotEmpty())) {
+                    runGeminiAnalysis(gk)
+                }
+            }
+            testBtn.root.setOnClickListener {
+                val gk = gemInput.text.toString().trim()
+                val bk = bkInput.text.toString().trim()
+                testResultTv.visibility = View.VISIBLE
+                testResultTv.text = "جارِ اختبار المفاتيح..."
+                testResultTv.setTextColor(Color.parseColor("#C4B5FD"))
+                uiScope.launch {
+                    val (ok, msg) = GeminiAnalyzer.testApiKeys(gk, selectedProvider, bk)
+                    testResultTv.text = msg
+                    testResultTv.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
+                }
+            }
+            kSheet.show()
         }
 
         val geminiChip = makeChip("تحليل بـ Gemini ✨", "#7C3AED", null, "#FFFFFF", null, 12, 12f, 6, 9, 9f)
@@ -3403,60 +3552,15 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f)
             setOnClickListener {
                 val savedKey = prefs.getString("gemini_api_key", "").orEmpty().trim()
-                if (savedKey.isNotEmpty()) {
+                val backupKey = prefs.getString("ai_backup_key", "").orEmpty().trim()
+                if (savedKey.isNotEmpty() || backupKey.isNotEmpty()) {
                     runGeminiAnalysis(savedKey)
                 } else {
-                    val input = EditText(this@MainActivity).apply {
-                        hint = "AIzaSy..."
-                        setSingleLine(true)
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
-                    }
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("مفتاح Gemini API")
-                        .setMessage("الصق مفتاح Gemini API الخاص بك (من Google AI Studio) لتحليل الريكوستات والتقارير تلقائياً:")
-                        .setView(input)
-                        .setPositiveButton("حفظ وتحليل") { _, _ ->
-                            val k = input.text.toString().trim()
-                            if (k.isNotEmpty()) {
-                                prefs.edit().putString("gemini_api_key", k).apply()
-                                runGeminiAnalysis(k)
-                            } else {
-                                Toast.makeText(this@MainActivity, "أدخل مفتاحاً صحيحاً", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        .setNegativeButton("إلغاء", null)
-                        .show()
+                    showAiKeysSheet(autoRunAfterSave = true)
                 }
             }
             setOnLongClickListener {
-                val currentKey = prefs.getString("gemini_api_key", "").orEmpty()
-                val input = EditText(this@MainActivity).apply {
-                    setText(currentKey)
-                    hint = "AIzaSy..."
-                    setSingleLine(true)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("تعديل مفتاح Gemini API")
-                    .setMessage("يمكنك اختبار المفتاح مباشرة للتأكد من أنه متصل ويعمل.")
-                    .setView(input)
-                    .setPositiveButton("حفظ") { _, _ ->
-                        prefs.edit().putString("gemini_api_key", input.text.toString().trim()).apply()
-                        Toast.makeText(this@MainActivity, "تم حفظ المفتاح", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNeutralButton("اختبار المفتاح") { _, _ ->
-                        val k = input.text.toString().trim()
-                        statusTv.text = "جارِ اختبار مفتاح Gemini..."
-                        statusTv.setTextColor(Color.parseColor("#C4B5FD"))
-                        uiScope.launch {
-                            val (ok, msg) = GeminiAnalyzer.testApiKey(k)
-                            statusTv.text = msg
-                            statusTv.setTextColor(Color.parseColor(if (ok) "#34D399" else Palette.RED_TEXT))
-                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                showAiKeysSheet(autoRunAfterSave = false)
                 true
             }
         })
@@ -3580,7 +3684,9 @@ class MainActivity : AppCompatActivity() {
                     uiScope.launch {
                         try {
                             val prev = arabicText
-                            val answer = GeminiAnalyzer.askQuestion(savedKey, bytes, prev, q)
+                            val backupProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty()
+                            val backupKey = prefs.getString("ai_backup_key", "").orEmpty().trim()
+                            val answer = GeminiAnalyzer.askQuestion(savedKey, bytes, prev, q, backupProvider, backupKey)
                             val combined = if (prev.isNotBlank()) {
                                 "$prev\n\n────────────\nس: $q\nج: $answer"
                             } else {
