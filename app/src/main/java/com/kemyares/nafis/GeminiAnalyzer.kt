@@ -67,40 +67,59 @@ object GeminiAnalyzer {
             JSONArray().put(JSONObject().put("parts", parts))
         )
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$key"
-        val req = Request.Builder()
-            .url(url)
-            .post(payload.toString().toRequestBody(JSON_MEDIA))
-            .build()
+        val models = listOf(
+            "gemini-3.8-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite"
+        )
+        var lastError = "فشل الاتصال بـ Gemini"
 
-        client.newCall(req).execute().use { res ->
-            val body = res.body?.string().orEmpty()
-            if (!res.isSuccessful) {
-                val errMsg = try {
-                    JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
-                } catch (_: Exception) {
-                    ""
-                }
-                throw IllegalStateException(
-                    if (errMsg.isNotBlank()) "Gemini Error (${res.code}): $errMsg" else "HTTP ${res.code}"
-                )
-            }
+        for (model in models) {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
 
-            val root = JSONObject(body)
-            val candidates = root.optJSONArray("candidates")
-                ?: throw IllegalStateException("لم يرجع Gemini أي رد")
-            val content = candidates.optJSONObject(0)?.optJSONObject("content")
-            val respParts = content?.optJSONArray("parts")
-            val out = StringBuilder()
-            if (respParts != null) {
-                for (i in 0 until respParts.length()) {
-                    val t = respParts.optJSONObject(i)?.optString("text", "").orEmpty()
-                    if (t.isNotBlank()) out.append(t)
+            client.newCall(req).execute().use { res ->
+                val body = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val errMsg = try {
+                        JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    lastError = if (errMsg.isNotBlank()) "Gemini Error (${res.code}): $errMsg" else "HTTP ${res.code}"
+                    if (res.code == 503 || res.code == 429 || res.code == 404) {
+                        // جرّب الموديل الاحتياطي التالي تلقائياً
+                        return@use
+                    }
+                    throw IllegalStateException(lastError)
                 }
+
+                val root = JSONObject(body)
+                val candidates = root.optJSONArray("candidates")
+                    ?: run {
+                        lastError = "لم يرجع Gemini أي رد"
+                        return@use
+                    }
+                val content = candidates.optJSONObject(0)?.optJSONObject("content")
+                val respParts = content?.optJSONArray("parts")
+                val out = StringBuilder()
+                if (respParts != null) {
+                    for (i in 0 until respParts.length()) {
+                        val t = respParts.optJSONObject(i)?.optString("text", "").orEmpty()
+                        if (t.isNotBlank()) out.append(t)
+                    }
+                }
+                val result = out.toString().trim()
+                if (result.isNotEmpty()) {
+                    return@withContext result
+                }
+                lastError = "الرد من Gemini فارغ"
             }
-            val result = out.toString().trim()
-            if (result.isEmpty()) throw IllegalStateException("الرد من Gemini فارغ")
-            result
         }
+
+        throw IllegalStateException(lastError)
     }
 }
