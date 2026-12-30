@@ -1923,11 +1923,23 @@ class MainActivity : AppCompatActivity() {
         geminiInputs.addAll(GeminiAnalyzer.parseKeys(prefs.getString("gemini_api_key", "").orEmpty()))
         if (geminiInputs.isEmpty()) geminiInputs.add("")
 
-        val backupInputs = mutableListOf<String>()
-        backupInputs.addAll(GeminiAnalyzer.parseKeys(prefs.getString("ai_backup_key", "").orEmpty()))
-        if (backupInputs.isEmpty()) backupInputs.add("")
+        val oldProv = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty().ifBlank { "OPENROUTER" }
+        val oldKey = prefs.getString("ai_backup_key", "").orEmpty()
+        fun loadProvKeys(prov: String, prefKey: String): MutableList<String> {
+            val saved = GeminiAnalyzer.parseKeys(prefs.getString(prefKey, "").orEmpty()).toMutableList()
+            if (saved.isEmpty() && oldProv == prov && oldKey.isNotBlank()) {
+                saved.addAll(GeminiAnalyzer.parseKeys(oldKey))
+            }
+            if (saved.isEmpty()) saved.add("")
+            return saved
+        }
+        val backupMaps = mutableMapOf(
+            "OPENROUTER" to loadProvKeys("OPENROUTER", "ai_openrouter_keys"),
+            "GROQ" to loadProvKeys("GROQ", "ai_groq_keys"),
+            "OPENAI" to loadProvKeys("OPENAI", "ai_openai_keys")
+        )
 
-        var selectedProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty().ifBlank { "OPENROUTER" }
+        var selectedProvider = oldProv
 
         val geminiEditRefs = mutableListOf<EditText>()
         val backupEditRefs = mutableListOf<EditText>()
@@ -1935,8 +1947,10 @@ class MainActivity : AppCompatActivity() {
         fun syncCurrentValues() {
             geminiInputs.clear()
             geminiEditRefs.forEach { geminiInputs.add(it.text.toString().trim()) }
-            backupInputs.clear()
-            backupEditRefs.forEach { backupInputs.add(it.text.toString().trim()) }
+            val curList = backupMaps[selectedProvider] ?: mutableListOf()
+            curList.clear()
+            backupEditRefs.forEach { curList.add(it.text.toString().trim()) }
+            backupMaps[selectedProvider] = curList
         }
 
         // Section 1: Gemini Keys
@@ -1980,6 +1994,7 @@ class MainActivity : AppCompatActivity() {
                 chip.label.setTextColor(Color.parseColor(if (active) "#FFFFFF" else Palette.TEXT_SECONDARY))
             }
         }
+        var onProviderChanged: (() -> Unit)? = null
         listOf("OPENROUTER" to "OpenRouter", "GROQ" to "Groq", "OPENAI" to "OpenAI").forEachIndexed { i, (id, label) ->
             val ch = makeChip(label, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEXT_SECONDARY, null, 11, 11.5f, 8, 7, 8f)
             provChips[id] = ch
@@ -1988,8 +2003,10 @@ class MainActivity : AppCompatActivity() {
                     if (i < 2) marginEnd = dp(6)
                 }
                 setOnClickListener {
+                    syncCurrentValues()
                     selectedProvider = id
                     refreshProvChips()
+                    onProviderChanged?.invoke()
                 }
             })
         }
@@ -2102,7 +2119,8 @@ class MainActivity : AppCompatActivity() {
                 if (isGemini) {
                     if (geminiInputs.size > 1) geminiInputs.removeAt(index) else geminiInputs[0] = ""
                 } else {
-                    if (backupInputs.size > 1) backupInputs.removeAt(index) else backupInputs[0] = ""
+                    val cur = backupMaps.getOrPut(selectedProvider) { mutableListOf("") }
+                    if (cur.size > 1) cur.removeAt(index) else cur[0] = ""
                 }
                 rerender()
             }
@@ -2112,7 +2130,9 @@ class MainActivity : AppCompatActivity() {
         fun renderBackupKeys() {
             backupListContainer.removeAllViews()
             backupEditRefs.clear()
-            backupInputs.forEachIndexed { idx, value ->
+            val cur = backupMaps.getOrPut(selectedProvider) { mutableListOf("") }
+            if (cur.isEmpty()) cur.add("")
+            cur.forEachIndexed { idx, value ->
                 backupListContainer.addView(
                     buildKeyCard(
                         badgeText = "$selectedProvider #${idx + 1}",
@@ -2149,6 +2169,7 @@ class MainActivity : AppCompatActivity() {
 
         renderGeminiKeys()
         renderBackupKeys()
+        onProviderChanged = { renderBackupKeys() }
 
         addGeminiBtn.root.setOnClickListener {
             syncCurrentValues()
@@ -2157,7 +2178,7 @@ class MainActivity : AppCompatActivity() {
         }
         addBackupBtn.root.setOnClickListener {
             syncCurrentValues()
-            backupInputs.add("")
+            backupMaps.getOrPut(selectedProvider) { mutableListOf() }.add("")
             renderBackupKeys()
         }
 
@@ -2184,15 +2205,21 @@ class MainActivity : AppCompatActivity() {
         fun doSave() {
             syncCurrentValues()
             val gk = geminiInputs.filter { it.isNotBlank() }.joinToString("\n")
-            val bk = backupInputs.filter { it.isNotBlank() }.joinToString("\n")
+            val orK = backupMaps["OPENROUTER"].orEmpty().filter { it.isNotBlank() }.joinToString("\n")
+            val gqK = backupMaps["GROQ"].orEmpty().filter { it.isNotBlank() }.joinToString("\n")
+            val oaK = backupMaps["OPENAI"].orEmpty().filter { it.isNotBlank() }.joinToString("\n")
+            val activeBk = backupMaps[selectedProvider].orEmpty().filter { it.isNotBlank() }.joinToString("\n")
             prefs.edit()
                 .putString("gemini_api_key", gk)
+                .putString("ai_openrouter_keys", orK)
+                .putString("ai_groq_keys", gqK)
+                .putString("ai_openai_keys", oaK)
                 .putString("ai_backup_provider", selectedProvider)
-                .putString("ai_backup_key", bk)
+                .putString("ai_backup_key", activeBk)
                 .apply()
             Toast.makeText(this, "تم حفظ مفاتيح AI بنجاح", Toast.LENGTH_SHORT).show()
             page.dismiss()
-            if (gk.isNotEmpty() || bk.isNotEmpty()) onSaved?.invoke()
+            if (gk.isNotEmpty() || orK.isNotEmpty() || gqK.isNotEmpty() || oaK.isNotEmpty()) onSaved?.invoke()
         }
 
         backChip.root.setOnClickListener { page.dismiss() }
@@ -2201,7 +2228,7 @@ class MainActivity : AppCompatActivity() {
         testAllChip.root.setOnClickListener {
             syncCurrentValues()
             val gk = geminiInputs.filter { it.isNotBlank() }.joinToString("\n")
-            val bk = backupInputs.filter { it.isNotBlank() }.joinToString("\n")
+            val bk = backupMaps[selectedProvider].orEmpty().filter { it.isNotBlank() }.joinToString("\n")
             globalResultTv.visibility = View.VISIBLE
             globalResultTv.text = "جارِ اختبار جميع المفاتيح..."
             globalResultTv.setTextColor(Color.parseColor("#C4B5FD"))
