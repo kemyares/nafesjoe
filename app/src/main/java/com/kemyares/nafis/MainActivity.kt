@@ -2870,6 +2870,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(10))
         }
+        var currentBytes: ByteArray? = preloadedBytes
+
         topBar.addView(TextView(this).apply {
             text = "مرفق #$index"
             setTextColor(Color.WHITE)
@@ -2877,8 +2879,29 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        topBar.addView(makeChip("فتح بالمتصفح", Palette.BLUE, null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+        topBar.addView(makeChip("حفظ", "#10B981", null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                uiScope.launch {
+                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
+                    if (bytes == null || bytes.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "تعذر تحميل الملف للحفظ", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    currentBytes = bytes
+                    val savedPath = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        saveAttachmentToDevice(url, bytes, index)
+                    }
+                    if (savedPath != null) {
+                        Toast.makeText(this@MainActivity, "تم حفظ الملف في: $savedPath", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "فشل حفظ الملف على الجهاز", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        })
+        topBar.addView(makeChip("متصفح", Palette.BLUE, null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener {
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {
                     Toast.makeText(this@MainActivity, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
@@ -2894,6 +2917,85 @@ class MainActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+
+        // Pinch-to-zoom, drag/pan, and double-tap zoom state
+        var currentScale = 1f
+        var translateX = 0f
+        var translateY = 0f
+        var lastTouchX = 0f
+        var lastTouchY = 0f
+        var isDragging = false
+
+        fun applyTransform() {
+            val maxTx = (imgView.width * (currentScale - 1f)) / 2f
+            val maxTy = (imgView.height * (currentScale - 1f)) / 2f
+            translateX = translateX.coerceIn(-maxTx, maxTx)
+            translateY = translateY.coerceIn(-maxTy, maxTy)
+            imgView.scaleX = currentScale
+            imgView.scaleY = currentScale
+            imgView.translationX = translateX
+            imgView.translationY = translateY
+        }
+
+        val scaleDetector = android.view.ScaleGestureDetector(
+            this,
+            object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                    val next = (currentScale * detector.scaleFactor).coerceIn(1f, 5f)
+                    currentScale = next
+                    if (currentScale <= 1.01f) {
+                        currentScale = 1f
+                        translateX = 0f
+                        translateY = 0f
+                    }
+                    applyTransform()
+                    return true
+                }
+            }
+        )
+
+        val gestureDetector = android.view.GestureDetector(
+            this,
+            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                    if (currentScale > 1.2f) {
+                        currentScale = 1f
+                        translateX = 0f
+                        translateY = 0f
+                    } else {
+                        currentScale = 2.5f
+                    }
+                    applyTransform()
+                    return true
+                }
+            }
+        )
+
+        imgView.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    lastTouchX = event.rawX
+                    lastTouchY = event.rawY
+                    isDragging = true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (isDragging && !scaleDetector.isInProgress && currentScale > 1f) {
+                        translateX += event.rawX - lastTouchX
+                        translateY += event.rawY - lastTouchY
+                        applyTransform()
+                    }
+                    lastTouchX = event.rawX
+                    lastTouchY = event.rawY
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                }
+            }
+            true
+        }
+
         val infoTv = TextView(this).apply {
             text = "جارِ تحميل المرفق..."
             setTextColor(Color.parseColor("#CBD5E1"))
@@ -2908,6 +3010,7 @@ class MainActivity : AppCompatActivity() {
 
         uiScope.launch {
             val bytes = preloadedBytes ?: repo.fetchAttachmentBytes(url)
+            currentBytes = bytes
             val bmp = if (bytes != null && bytes.isNotEmpty()) {
                 kotlinx.coroutines.withContext(Dispatchers.Default) {
                     try { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } catch (_: Exception) { null }
@@ -2917,8 +3020,60 @@ class MainActivity : AppCompatActivity() {
                 imgView.setImageBitmap(bmp)
                 infoTv.visibility = View.GONE
             } else {
-                infoTv.text = "هذا المرفق ليس صورة أو تعذر عرضه داخل التطبيق.\nاستخدم زر (فتح بالمتصفح)."
+                infoTv.text = "هذا المرفق ليس صورة أو تعذر عرضه داخل التطبيق.\nاستخدم زر (حفظ) أو (متصفح)."
             }
+        }
+    }
+
+    private fun saveAttachmentToDevice(url: String, bytes: ByteArray, index: Int): String? {
+        return try {
+            val cleanPath = url.substringBefore("?").lowercase(Locale.ENGLISH)
+            val ext = when {
+                cleanPath.endsWith(".pdf") -> "pdf"
+                cleanPath.endsWith(".png") -> "png"
+                cleanPath.endsWith(".webp") -> "webp"
+                cleanPath.endsWith(".gif") -> "gif"
+                else -> "jpg"
+            }
+            val mime = when (ext) {
+                "pdf" -> "application/pdf"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/jpeg"
+            }
+            val fileName = "nafis_att_${System.currentTimeMillis()}_$index.$ext"
+            val isImage = ext != "pdf"
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(
+                        android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                        if (isImage) "${android.os.Environment.DIRECTORY_PICTURES}/NafisMonitor"
+                        else "${android.os.Environment.DIRECTORY_DOWNLOADS}/NafisMonitor"
+                    )
+                }
+                val collection = if (isImage) {
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                }
+                val uri = contentResolver.insert(collection, values) ?: return null
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+                if (isImage) "Pictures/NafisMonitor/$fileName" else "Downloads/NafisMonitor/$fileName"
+            } else {
+                val dir = getExternalFilesDir(
+                    if (isImage) android.os.Environment.DIRECTORY_PICTURES
+                    else android.os.Environment.DIRECTORY_DOWNLOADS
+                ) ?: return null
+                val out = java.io.File(dir, fileName)
+                out.writeBytes(bytes)
+                out.absolutePath
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
