@@ -3429,6 +3429,64 @@ class MainActivity : AppCompatActivity() {
             }
         })
         box.addView(lensRow)
+
+        val askRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        }
+        val askChip = makeChip("اسأل Gemini عن الفحص 💬", "#0D9488", null, "#FFFFFF", "chat", 12, 12f, 8, 9, 9f)
+        askRow.addView(askChip.root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                val savedKey = prefs.getString("gemini_api_key", "").orEmpty().trim()
+                if (savedKey.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "أضف مفتاح Gemini أولاً عبر زر (تحليل بـ Gemini ✨)", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val qInput = EditText(this@MainActivity).apply {
+                    hint = "مثلاً: هل الفحص يحتاج صبغة؟ اشرح البروتوكول..."
+                    minLines = 2
+                    maxLines = 4
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("اسأل Gemini عن الفحص")
+                    .setView(qInput)
+                    .setPositiveButton("إرسال") { _, _ ->
+                        val q = qInput.text.toString().trim()
+                        if (q.isEmpty()) return@setPositiveButton
+                        statusTv.text = "جارِ الإجابة بواسطة Gemini..."
+                        statusTv.setTextColor(Color.parseColor("#5EEAD4"))
+                        showArabicTab = true
+                        updateTabUi()
+                        uiScope.launch {
+                            try {
+                                val prev = arabicText
+                                val answer = GeminiAnalyzer.askQuestion(savedKey, bytes, prev, q)
+                                val combined = if (prev.isNotBlank()) {
+                                    "$prev\n\n────────────\nس: $q\nج: $answer"
+                                } else {
+                                    "س: $q\nج: $answer"
+                                }
+                                arabicText = combined
+                                translatedTv.text = combined
+                                statusTv.text = "تمت الإجابة بواسطة Gemini ✨"
+                                statusTv.setTextColor(Color.parseColor("#34D399"))
+                                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                            } catch (e: Exception) {
+                                android.util.Log.w("MainActivity", "Gemini Q&A failed", e)
+                                statusTv.text = "تعذر الرد: ${e.message ?: "خطأ غير معروف"}"
+                                statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+                            }
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+        })
+        box.addView(askRow)
         box.addView(btnRow)
         sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed = true

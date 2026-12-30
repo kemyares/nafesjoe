@@ -110,11 +110,13 @@ object GeminiAnalyzer {
 
         val prompt = buildString {
             appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
+            appendLine("لا تستخدم علامات ** أو markdown في الإجابة.")
             appendLine("اقرأ كل ما هو مكتوب داخل الصورة بعناية، ثم أجب بالعربية بالتنسيق التالي:")
             appendLine("1) نص الصورة كما هو:")
             appendLine("2) نوع الفحص / المطلوب:")
-            appendLine("3) ملخص الحالة أو الشكوى بالعربية:")
-            appendLine("4) ملاحظات للفني (صبغة/تحضير/عاجل):")
+            appendLine("3) شرح الفحص والبروتوكول المطلوب (ماذا يشمل ولماذا يُطلب وما أهم الـ sequences):")
+            appendLine("4) ملخص الحالة أو الشكوى بالعربية:")
+            appendLine("5) ملاحظات للفني (صبغة/تحضير/عاجل):")
             if (extractedText.isNotBlank()) {
                 appendLine()
                 appendLine("نص مستخرج مسبقاً للمساعدة:")
@@ -138,6 +140,52 @@ object GeminiAnalyzer {
             }
         }
 
+        return@withContext callGeminiWithFallback(key, parts)
+    }
+
+    suspend fun askQuestion(
+        apiKey: String,
+        imageBytes: ByteArray,
+        previousAnalysis: String,
+        question: String
+    ): String = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        require(key.isNotEmpty()) { "مفتاح Gemini API غير موجود" }
+        val q = question.trim()
+        require(q.isNotEmpty()) { "اكتب سؤالك أولاً" }
+
+        val prompt = buildString {
+            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
+            appendLine("لا تستخدم علامات ** أو markdown في الإجابة.")
+            if (previousAnalysis.isNotBlank()) {
+                appendLine("التحليل السابق لهذه الحالة:")
+                appendLine(previousAnalysis.take(2000))
+                appendLine()
+            }
+            appendLine("سؤال المستخدم:")
+            appendLine(q)
+        }
+
+        val parts = JSONArray().apply {
+            put(JSONObject().put("text", prompt))
+            if (imageBytes.isNotEmpty()) {
+                val compressed = compressForUpload(imageBytes)
+                val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP)
+                put(
+                    JSONObject().put(
+                        "inline_data",
+                        JSONObject()
+                            .put("mime_type", "image/jpeg")
+                            .put("data", b64)
+                    )
+                )
+            }
+        }
+
+        return@withContext callGeminiWithFallback(key, parts)
+    }
+
+    private fun callGeminiWithFallback(key: String, parts: JSONArray): String {
         val models = listOf(
             "gemini-3.5-flash-lite",
             "gemini-3.8-flash"
@@ -146,10 +194,6 @@ object GeminiAnalyzer {
 
         for (model in models) {
             val genConfig = JSONObject().put("maxOutputTokens", 900)
-            if (model.startsWith("gemini-2.5")) {
-                // إيقاف الـ thinking حتى يرد الموديل بسرعة (2-4 ثواني) بدون استهلاك وقت أو tokens
-                genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-            }
             val payload = JSONObject()
                 .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                 .put("generationConfig", genConfig)
@@ -191,9 +235,9 @@ object GeminiAnalyzer {
                             if (t.isNotBlank()) out.append(t)
                         }
                     }
-                    val result = out.toString().trim()
+                    val result = out.toString().replace("**", "").trim()
                     if (result.isNotEmpty()) {
-                        return@withContext result
+                        return result
                     }
                     lastError = "الرد من Gemini فارغ"
                 }
