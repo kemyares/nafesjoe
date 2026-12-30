@@ -2875,68 +2875,11 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(TextView(this).apply {
             text = "مرفق #$index"
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 15.5f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
-        topBar.addView(makeChip("مشاركة", "#25D366", null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                uiScope.launch {
-                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
-                    if (bytes == null || bytes.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "تعذر تحميل الملف للمشاركة", Toast.LENGTH_SHORT).show()
-                        return@launch
-                    }
-                    currentBytes = bytes
-                    shareAttachmentViaChooser(url, bytes, index)
-                }
-            }
-        })
-        topBar.addView(makeChip("Lens", "#7C3AED", null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                uiScope.launch {
-                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
-                    if (bytes == null || bytes.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "تعذر تحميل الصورة لفتح Lens", Toast.LENGTH_SHORT).show()
-                        return@launch
-                    }
-                    currentBytes = bytes
-                    openAttachmentInLensOrTranslate(url, bytes, index)
-                }
-            }
-        })
-        topBar.addView(makeChip("حفظ", "#10B981", null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                uiScope.launch {
-                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
-                    if (bytes == null || bytes.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "تعذر تحميل الملف للحفظ", Toast.LENGTH_SHORT).show()
-                        return@launch
-                    }
-                    currentBytes = bytes
-                    val savedPath = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        saveAttachmentToDevice(url, bytes, index)
-                    }
-                    if (savedPath != null) {
-                        Toast.makeText(this@MainActivity, "تم حفظ الملف في: $savedPath", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(this@MainActivity, "فشل حفظ الملف على الجهاز", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        })
-        topBar.addView(makeChip("متصفح", Palette.BLUE, null, "#FFFFFF", null, 11, 11.5f, 8, 6, 8f).root.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
-                }
-            }
-        })
-        topBar.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_PRIMARY, null, 11, 11.5f, 8, 6, 8f).root.apply {
+        topBar.addView(makeChip("إغلاق", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_PRIMARY, null, 12, 12f, 12, 7, 10f).root.apply {
             setOnClickListener { dlg.dismiss() }
         })
         root.addView(topBar)
@@ -3100,6 +3043,74 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(imgView)
         root.addView(infoTv)
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(Palette.SURFACE, 14f, Palette.BORDER, 1)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+        bottomBar.addView(makeChip("مشاركة", "#25D366", null, "#FFFFFF", null, 11, 12f, 6, 10, 10f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                uiScope.launch {
+                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
+                    if (bytes == null || bytes.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "تعذر تحميل الملف للمشاركة", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    currentBytes = bytes
+                    shareAttachmentViaChooser(url, bytes, index)
+                }
+            }
+        })
+        bottomBar.addView(makeChip("Lens", "#7C3AED", null, "#FFFFFF", null, 11, 12f, 6, 10, 10f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                uiScope.launch {
+                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
+                    if (bytes == null || bytes.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "تعذر تحميل الصورة لفتح Lens", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    currentBytes = bytes
+                    openAttachmentInLensOrTranslate(url, bytes, index)
+                }
+            }
+        })
+        bottomBar.addView(makeChip("حفظ", "#10B981", null, "#FFFFFF", null, 11, 12f, 6, 10, 10f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                uiScope.launch {
+                    val bytes = currentBytes ?: repo.fetchAttachmentBytes(url)
+                    if (bytes == null || bytes.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "تعذر تحميل الملف للحفظ", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    currentBytes = bytes
+                    val savedPath = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        saveAttachmentToDevice(url, bytes, index)
+                    }
+                    if (savedPath != null) {
+                        Toast.makeText(this@MainActivity, "تم حفظ الملف في: $savedPath", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "فشل حفظ الملف على الجهاز", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        })
+        bottomBar.addView(makeChip("متصفح", Palette.BLUE, null, "#FFFFFF", null, 11, 12f, 6, 10, 10f).root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        root.addView(bottomBar)
         dlg.setContentView(root)
         dlg.show()
 
@@ -3140,48 +3151,48 @@ class MainActivity : AppCompatActivity() {
             file.writeBytes(bytes)
             val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
 
-            val options = arrayOf(
-                "تعرف على النص وتحديده (Google Lens)",
-                "ترجمة النص في الصورة (Google Translate)"
-            )
-            AlertDialog.Builder(this)
-                .setTitle("قراءة وترجمة المرفق #$index")
-                .setItems(options) { _, which ->
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = mime
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    if (which == 0) {
-                        val candidates = listOf("com.google.ar.lens", "com.google.android.googlequicksearchbox")
-                        var launched = false
-                        for (pkg in candidates) {
-                            try {
-                                intent.setPackage(pkg)
-                                startActivity(intent)
-                                launched = true
-                                break
-                            } catch (_: Exception) {
-                            }
-                        }
-                        if (!launched) {
-                            intent.setPackage(null)
-                            startActivity(Intent.createChooser(intent, "فتح باستخدام Google Lens"))
-                        }
-                    } else {
-                        try {
-                            intent.setPackage("com.google.android.apps.translate")
-                            startActivity(intent)
-                        } catch (_: Exception) {
-                            try {
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://translate.google.com/")))
-                            } catch (_: Exception) {
-                                Toast.makeText(this, "يرجى تثبيت تطبيق Google Translate", Toast.LENGTH_SHORT).show()
-                            }
-                        }
+            fun buildImageSendIntent(): Intent {
+                return Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newRawUri("attachment", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+
+            val (sheet, box) = createBottomSheet("قراءة وترجمة المرفق #$index", "اختر طريقة قراءة النص أو ترجمته")
+            box.addView(makeSheetOptionRow("تعرف على النص وتحديده (Google Lens)", iconKind = "search", iconColor = "#A78BFA") {
+                sheet.dismiss()
+                val candidates = listOf("com.google.ar.lens", "com.google.android.googlequicksearchbox")
+                var launched = false
+                for (pkg in candidates) {
+                    try {
+                        val intent = buildImageSendIntent().apply { setPackage(pkg) }
+                        startActivity(intent)
+                        launched = true
+                        break
+                    } catch (_: Exception) {
                     }
                 }
-                .show()
+                if (!launched) {
+                    startActivity(Intent.createChooser(buildImageSendIntent(), "فتح باستخدام Google Lens"))
+                }
+            })
+            box.addView(makeSheetOptionRow("ترجمة الصورة (Google Translate)", iconKind = "globe", iconColor = Palette.BLUE_TEXT) {
+                sheet.dismiss()
+                try {
+                    val intent = buildImageSendIntent().apply { setPackage("com.google.android.apps.translate") }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    try {
+                        // Fallback: let the user pick any translate/OCR app via system chooser
+                        startActivity(Intent.createChooser(buildImageSendIntent(), "اختر تطبيق الترجمة"))
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "يرجى تثبيت تطبيق Google Translate", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            })
+            sheet.show()
         } catch (_: Exception) {
             Toast.makeText(this, "تعذر تجهيز الصورة لـ Google Lens / Translate", Toast.LENGTH_SHORT).show()
         }
@@ -3209,30 +3220,29 @@ class MainActivity : AppCompatActivity() {
             file.writeBytes(bytes)
             val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
 
-            val options = arrayOf("مشاركة عبر واتساب", "مشاركة عبر تطبيق آخر")
-            AlertDialog.Builder(this)
-                .setTitle("مشاركة المرفق #$index")
-                .setItems(options) { _, which ->
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = mime
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        if (which == 0) {
-                            setPackage("com.whatsapp")
-                        }
-                    }
-                    try {
-                        startActivity(
-                            if (which == 0) shareIntent
-                            else Intent.createChooser(shareIntent, "مشاركة المرفق")
-                        )
-                    } catch (_: Exception) {
-                        // Fallback if WhatsApp isn't installed
-                        shareIntent.setPackage(null)
-                        startActivity(Intent.createChooser(shareIntent, "مشاركة المرفق"))
-                    }
+            fun buildShareIntent(): Intent {
+                return Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newRawUri("attachment", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                .show()
+            }
+
+            val (sheet, box) = createBottomSheet("مشاركة المرفق #$index", "اختر مكان المشاركة")
+            box.addView(makeSheetOptionRow("مشاركة عبر واتساب", iconKind = "chat", iconColor = "#25D366") {
+                sheet.dismiss()
+                try {
+                    startActivity(buildShareIntent().apply { setPackage("com.whatsapp") })
+                } catch (_: Exception) {
+                    startActivity(Intent.createChooser(buildShareIntent(), "مشاركة المرفق"))
+                }
+            })
+            box.addView(makeSheetOptionRow("مشاركة عبر تطبيق آخر", iconKind = "share", iconColor = Palette.BLUE_TEXT) {
+                sheet.dismiss()
+                startActivity(Intent.createChooser(buildShareIntent(), "مشاركة المرفق"))
+            })
+            sheet.show()
         } catch (_: Exception) {
             Toast.makeText(this, "تعذر تجهيز الملف للمشاركة", Toast.LENGTH_SHORT).show()
         }
