@@ -3445,45 +3445,103 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "أضف مفتاح Gemini أولاً عبر زر (تحليل بـ Gemini ✨)", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
+                val (qSheet, qBox) = createBottomSheet(
+                    "اسأل Gemini عن الفحص 💬",
+                    "اختر سؤالاً سريعاً أو اكتب سؤالك عن الأمراض، الهيستوري، أو البروتوكول"
+                )
+
                 val qInput = EditText(this@MainActivity).apply {
-                    hint = "مثلاً: هل الفحص يحتاج صبغة؟ اشرح البروتوكول..."
-                    minLines = 2
-                    maxLines = 4
+                    hint = "مثلاً: اشرح الأمراض والهيستوري بالتفصيل..."
+                    setTextColor(Color.parseColor(Palette.TEXT_PRIMARY))
+                    setHintTextColor(Color.parseColor(Palette.TEXT_MUTED))
+                    textSize = 14f
+                    minLines = 3
+                    maxLines = 5
+                    gravity = Gravity.TOP or Gravity.START
                     setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = roundedBg(Palette.SURFACE_ALT, 10f, Palette.BORDER_LIGHT, 1)
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(10)
+                    }
                 }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("اسأل Gemini عن الفحص")
-                    .setView(qInput)
-                    .setPositiveButton("إرسال") { _, _ ->
-                        val q = qInput.text.toString().trim()
-                        if (q.isEmpty()) return@setPositiveButton
-                        statusTv.text = "جارِ الإجابة بواسطة Gemini..."
-                        statusTv.setTextColor(Color.parseColor("#5EEAD4"))
-                        showArabicTab = true
-                        updateTabUi()
-                        uiScope.launch {
-                            try {
-                                val prev = arabicText
-                                val answer = GeminiAnalyzer.askQuestion(savedKey, bytes, prev, q)
-                                val combined = if (prev.isNotBlank()) {
-                                    "$prev\n\n────────────\nس: $q\nج: $answer"
-                                } else {
-                                    "س: $q\nج: $answer"
-                                }
-                                arabicText = combined
-                                translatedTv.text = combined
-                                statusTv.text = "تمت الإجابة بواسطة Gemini ✨"
-                                statusTv.setTextColor(Color.parseColor("#34D399"))
-                                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-                            } catch (e: Exception) {
-                                android.util.Log.w("MainActivity", "Gemini Q&A failed", e)
-                                statusTv.text = "تعذر الرد: ${e.message ?: "خطأ غير معروف"}"
-                                statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
+
+                val quickScroll = android.widget.HorizontalScrollView(this@MainActivity).apply {
+                    isHorizontalScrollBarEnabled = false
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(12)
+                    }
+                }
+                val quickRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                listOf(
+                    "اشرح الأمراض والهيستوري" to "اشرح لي الأمراض والتاريخ المرضي (الهيستوري) المكتوب في الريكوست بالتفصيل وبأسلوب مبسط.",
+                    "هل يحتاج صبغة؟" to "هل هذا الفحص يحتاج صبغة أم لا؟ وما الاحتياطات أو التحاليل المطلوبة قبلها؟",
+                    "أهم الـ sequences" to "ما هي أهم الـ sequences والبروتوكول الموصى به لتصوير هذه الحالة؟"
+                ).forEach { (label, fullQ) ->
+                    val chip = makeChip(label, Palette.SURFACE_ELEV, Palette.BORDER_LIGHT, Palette.TEAL_TEXT, null, 11, 11.5f, 10, 6, 16f)
+                    quickRow.addView(chip.root.apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = dp(6)
+                        }
+                        setOnClickListener {
+                            qInput.setText(fullQ)
+                            qInput.setSelection(fullQ.length)
+                        }
+                    })
+                }
+                quickScroll.addView(quickRow)
+                qBox.addView(quickScroll)
+                qBox.addView(qInput)
+
+                val qBtnRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+                val sendBtn = makeChip("إرسال السؤال", "#0D9488", null, "#FFFFFF", "chat", 12, 13f, 8, 10, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { marginEnd = dp(6) }
+                }
+                val cancelBtn = makeChip("إلغاء", Palette.SURFACE_ELEV, Palette.BORDER, Palette.TEXT_SECONDARY, null, 12, 12.5f, 8, 10, 10f).apply {
+                    root.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f)
+                }
+                qBtnRow.addView(sendBtn.root)
+                qBtnRow.addView(cancelBtn.root)
+                qBox.addView(qBtnRow)
+
+                cancelBtn.root.setOnClickListener { qSheet.dismiss() }
+                sendBtn.root.setOnClickListener {
+                    val q = qInput.text.toString().trim()
+                    if (q.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "اكتب سؤالك أولاً", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    qSheet.dismiss()
+                    statusTv.text = "جارِ الإجابة بواسطة Gemini..."
+                    statusTv.setTextColor(Color.parseColor("#5EEAD4"))
+                    showArabicTab = true
+                    updateTabUi()
+                    uiScope.launch {
+                        try {
+                            val prev = arabicText
+                            val answer = GeminiAnalyzer.askQuestion(savedKey, bytes, prev, q)
+                            val combined = if (prev.isNotBlank()) {
+                                "$prev\n\n────────────\nس: $q\nج: $answer"
+                            } else {
+                                "س: $q\nج: $answer"
                             }
+                            arabicText = combined
+                            translatedTv.text = combined
+                            statusTv.text = "تمت الإجابة بواسطة Gemini ✨"
+                            statusTv.setTextColor(Color.parseColor("#34D399"))
+                            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                        } catch (e: Exception) {
+                            android.util.Log.w("MainActivity", "Gemini Q&A failed", e)
+                            statusTv.text = "تعذر الرد: ${e.message ?: "خطأ غير معروف"}"
+                            statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
                         }
                     }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                }
+                qSheet.show()
             }
         })
         box.addView(askRow)
