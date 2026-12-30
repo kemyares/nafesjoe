@@ -3391,6 +3391,31 @@ class MainActivity : AppCompatActivity() {
                 true
             }
         })
+        val shareImgChip = makeChip("إرسال صورة", "#0EA5E9", null, "#FFFFFF", "share", 11, 11.5f, 6, 9, 9f)
+        lensRow.addView(shareImgChip.root.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.95f).apply { marginStart = dp(6) }
+            setOnClickListener {
+                try {
+                    val dir = java.io.File(cacheDir, "shared_images").apply { mkdirs() }
+                    val file = java.io.File(dir, "nafis_attachment_$index.jpg")
+                    file.writeBytes(bytes)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "$packageName.fileprovider",
+                        file
+                    )
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(sendIntent, "إرسال صورة المرفق #$index"))
+                } catch (e: Exception) {
+                    android.util.Log.w("MainActivity", "Failed to share attachment image", e)
+                    Toast.makeText(this@MainActivity, "تعذر مشاركة الصورة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
         box.addView(lensRow)
         box.addView(btnRow)
         sheet.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
