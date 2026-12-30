@@ -3786,35 +3786,94 @@ class MainActivity : AppCompatActivity() {
             return sb
         }
 
-        fun runGeminiAnalysis(apiKey: String) {
-            val backupProvider = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty()
-            val backupKey = prefs.getString("ai_backup_key", "").orEmpty().trim()
-            statusTv.text = "جارِ تحليل الريكوست بواسطة الذكاء الاصطناعي..."
+        fun executeWithAgent(
+            label: String,
+            gemKeysToUse: String,
+            provToUse: String,
+            bkKeysToUse: String
+        ) {
+            statusTv.text = "جارِ تحليل الريكوست بواسطة ($label)..."
             statusTv.setTextColor(Color.parseColor("#C4B5FD"))
             showArabicTab = true
             updateTabUi()
-            translatedTv.text = "جارِ التحليل الطبي..."
+            translatedTv.text = "جارِ التحليل الطبي بواسطة $label..."
             uiScope.launch {
                 try {
                     val analysis = GeminiAnalyzer.analyzeAttachment(
-                        apiKey,
+                        gemKeysToUse,
                         bytes,
                         rawText,
-                        backupProvider,
-                        backupKey
+                        provToUse,
+                        bkKeysToUse
                     )
                     arabicText = analysis
                     translatedTv.text = formatGeminiText(analysis)
-                    statusTv.text = "تم التحليل بنجاح ✨"
+                    statusTv.text = "تم التحليل بواسطة $label بنجاح ✨"
                     statusTv.setTextColor(Color.parseColor("#34D399"))
                     scroll.scrollTo(0, 0)
                 } catch (e: Exception) {
-                    android.util.Log.w("MainActivity", "AI analysis failed", e)
-                    translatedTv.text = "تعذر التحليل: ${e.message ?: "خطأ غير معروف"}"
-                    statusTv.text = "فشل التحليل"
+                    android.util.Log.w("MainActivity", "AI analysis failed ($label)", e)
+                    translatedTv.text = "تعذر التحليل ($label): ${e.message ?: "خطأ غير معروف"}"
+                    statusTv.text = "فشل التحليل عبر $label"
                     statusTv.setTextColor(Color.parseColor(Palette.RED_TEXT))
                 }
             }
+        }
+
+        fun runGeminiAnalysis(apiKey: String) {
+            val allGemKeys = GeminiAnalyzer.parseKeys(apiKey.ifBlank { prefs.getString("gemini_api_key", "").orEmpty() })
+            val orKeys = prefs.getString("ai_openrouter_keys", "").orEmpty().trim()
+            val gqKeys = prefs.getString("ai_groq_keys", "").orEmpty().trim()
+            val oaKeys = prefs.getString("ai_openai_keys", "").orEmpty().trim()
+            val fallbackProv = prefs.getString("ai_backup_provider", "OPENROUTER").orEmpty()
+            val fallbackKey = prefs.getString("ai_backup_key", "").orEmpty().trim()
+
+            val options = mutableListOf<Triple<String, String, () -> Unit>>()
+            options.add(Triple("تلقائي (Gemini ← الاحتياطي)", "يبدّل تلقائياً بين المفاتيح المتاحة") {
+                executeWithAgent("تلقائي", allGemKeys.joinToString("\n"), fallbackProv, fallbackKey)
+            })
+            allGemKeys.forEachIndexed { idx, singleKey ->
+                val preview = singleKey.take(10) + "..."
+                options.add(Triple("Gemini #${idx + 1}", preview) {
+                    executeWithAgent("Gemini #${idx + 1}", singleKey, "OPENROUTER", "")
+                })
+            }
+            if (orKeys.isNotBlank()) {
+                options.add(Triple("OpenRouter", "موديلات مجانية مع تبديل تلقائي") {
+                    executeWithAgent("OpenRouter", "", "OPENROUTER", orKeys)
+                })
+            }
+            if (gqKeys.isNotBlank()) {
+                options.add(Triple("Groq", "سريع — llama-3.2-vision") {
+                    executeWithAgent("Groq", "", "GROQ", gqKeys)
+                })
+            }
+            if (oaKeys.isNotBlank()) {
+                options.add(Triple("OpenAI", "gpt-4o-mini") {
+                    executeWithAgent("OpenAI", "", "OPENAI", oaKeys)
+                })
+            }
+
+            if (options.size <= 2) {
+                options.first().third.invoke()
+                return
+            }
+
+            val (pickSheet, pickBox) = createBottomSheet(
+                "اختر Agent / مفتاح التحليل ✨",
+                "اختر المزوّد أو المفتاح الذي تريد استخدامه لتحليل هذه الصورة"
+            )
+            options.forEach { (title, sub, action) ->
+                pickBox.addView(makeSheetOptionRow(title, sub, iconKind = "chat", iconColor = Palette.PURPLE_TEXT) {
+                    pickSheet.dismiss()
+                    action()
+                })
+            }
+            pickBox.addView(makeSheetOptionRow("إدارة المفاتيح 🔑", "إضافة أو تعديل أو اختبار مفاتيح AI", iconKind = "gear", iconColor = Palette.TEAL_TEXT) {
+                pickSheet.dismiss()
+                showAiKeysSettingsSheet()
+            })
+            pickSheet.show()
         }
 
         fun showAiKeysSheet(autoRunAfterSave: Boolean = false) {
