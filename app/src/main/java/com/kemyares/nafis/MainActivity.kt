@@ -4055,11 +4055,11 @@ class MainActivity : AppCompatActivity() {
                 if (savedKey.isNotEmpty() || backupKey.isNotEmpty()) {
                     runGeminiAnalysis(savedKey)
                 } else {
-                    showAiKeysSheet(autoRunAfterSave = true)
+                    showAiKeysSettingsSheet(onSaved = { runGeminiAnalysis(prefs.getString("gemini_api_key", "").orEmpty()) })
                 }
             }
             setOnLongClickListener {
-                showAiKeysSheet(autoRunAfterSave = false)
+                showAiKeysSettingsSheet(onSaved = null)
                 true
             }
         })
