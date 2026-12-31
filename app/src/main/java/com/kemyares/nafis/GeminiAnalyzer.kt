@@ -345,16 +345,23 @@ object GeminiAnalyzer {
                                 } catch (_: Exception) { "" }
                                 lastError = if (errMsg.isNotBlank()) "$backupProvider ($model / ${res.code}): $errMsg" else "$backupProvider HTTP ${res.code}"
                             } else {
-                                val text = JSONObject(body)
+                                val msg = JSONObject(body)
                                     .optJSONArray("choices")
                                     ?.optJSONObject(0)
                                     ?.optJSONObject("message")
-                                    ?.optString("content", "")
-                                    .orEmpty()
+                                val rawContent = if (msg != null && !msg.isNull("content")) {
+                                    msg.optString("content", "")
+                                } else {
+                                    ""
+                                }
+                                val text = rawContent
                                     .replace("**", "")
                                     .replace("###", "")
                                     .trim()
-                                if (text.isNotEmpty()) return text
+                                if (text.isNotEmpty() && !text.equals("null", ignoreCase = true)) {
+                                    return text
+                                }
+                                lastError = "$backupProvider ($model): رد فارغ، جاري تجربة موديل آخر"
                             }
                         }
                     } catch (_: java.io.IOException) {
