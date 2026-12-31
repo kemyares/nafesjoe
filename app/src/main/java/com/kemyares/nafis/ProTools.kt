@@ -436,6 +436,19 @@ object ProTools {
         }
         var selectedStatus = prefs.getInt("analytics_status", 0) // 0=الكل, 2=غير مؤكدة, 1=مؤكدة
         var selectedMod = "ALL"
+        var selectedMetric = prefs.getString("analytics_metric", "EXAMS_ALL").orEmpty().ifBlank { "EXAMS_ALL" }
+        val metricDefs = listOf(
+            "EXAMS_ALL" to "فحوصات + أمبولات",
+            "EXAMS_NO_AMP" to "بدون أمبولات",
+            "PATIENTS" to "عدد المرضى"
+        )
+        val metricRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 10)
+            }
+        }
+        val metricViews = mutableMapOf<String, TextView>()
         var lastReportText = ""
         val liveCasesByDate = mutableMapOf<String, List<RadiationCase>>()
         var fetchJob: kotlinx.coroutines.Job? = null
@@ -564,12 +577,23 @@ object ProTools {
                 tv.background = roundedBg(ctx, if (active) "#0D9488" else "#1C222B", 16f, if (active) null else "#2B333E")
                 tv.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#8B949E"))
             }
+            metricViews.forEach { (mk, tv) ->
+                val active = mk == selectedMetric
+                tv.background = roundedBg(ctx, if (active) "#D97706" else "#1C222B", 8f, if (active) null else "#2B333E")
+                tv.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#8B949E"))
+            }
 
             dynamicContainer.removeAllViews()
             val todayRaw = liveCasesByDate[todayDateStr] ?: todayCases
             val scans = todayRaw.filter { matchesMod(it, selectedMod) }
+            val todayScansNoAmp = scans.filter { !it.isContrastAmpoule }
             val todayTotal = scans.size
             val todayPatients = scans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
+            val todayMetricVal = when (selectedMetric) {
+                "EXAMS_NO_AMP" -> todayScansNoAmp.size
+                "PATIENTS" -> todayPatients
+                else -> todayTotal
+            }
             val contrastCount = scans.count { it.isContrast }
             val emergencyCount = scans.count { it.isEmergency }
             val threeDCount = scans.count { it.is3D }
@@ -585,22 +609,29 @@ object ProTools {
                 val dayList = liveCasesByDate[dateStr]
                 if (dayList != null) {
                     val dayScans = dayList.filter { matchesMod(it, selectedMod) }
-                    val t = dayScans.size
+                    val tAll = dayScans.size
+                    val tNoAmp = dayScans.count { !it.isContrastAmpoule }
                     val p = dayScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
-                    pastTotals.add(t)
+                    val metricVal = when (selectedMetric) {
+                        "EXAMS_NO_AMP" -> tNoAmp
+                        "PATIENTS" -> p
+                        else -> tAll
+                    }
+                    pastTotals.add(tAll)
                     pastPatients.add(p)
-                    if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), t, false))
+                    if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), metricVal, false))
                 } else {
                     val t = prefs.getInt("daily_total_$dateStr", -1)
+                    val p = prefs.getInt("daily_patients_$dateStr", -1)
                     if (t >= 0 && selectedMod == "ALL") {
                         pastTotals.add(t)
-                        if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), t, false))
+                        val metricVal = if (selectedMetric == "PATIENTS" && p >= 0) p else t
+                        if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), metricVal, false))
                     }
-                    val p = prefs.getInt("daily_patients_$dateStr", -1)
                     if (p >= 0 && selectedMod == "ALL") pastPatients.add(p)
                 }
             }
-            trendPoints.add(Triple("اليوم", todayTotal, true))
+            trendPoints.add(Triple("اليوم", todayMetricVal, true))
 
             val periodLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
             val modLabel = modFilterDefs.firstOrNull { it.first == selectedMod }?.second ?: "الكل"
@@ -1044,6 +1075,27 @@ object ProTools {
         }
         modFilterScroll.addView(modFilterRow)
         box.addView(modFilterScroll)
+
+        metricDefs.forEachIndexed { idx, (mk, label) ->
+            val tv = TextView(ctx).apply {
+                text = label
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(ctx, 4), dp(ctx, 7), dp(ctx, 4), dp(ctx, 7))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < metricDefs.lastIndex) marginEnd = dp(ctx, 5)
+                }
+                setOnClickListener {
+                    selectedMetric = mk
+                    prefs.edit().putString("analytics_metric", mk).apply()
+                    renderAll()
+                }
+            }
+            metricViews[mk] = tv
+            metricRow.addView(tv)
+        }
+        box.addView(metricRow)
         box.addView(dynamicContainer)
         renderAll()
 
