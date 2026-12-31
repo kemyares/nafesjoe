@@ -411,11 +411,16 @@ object ProTools {
     }
 
     // --- 3. رسوم بيانية بسيطة للأجهزة وأوقات الذروة ---
-    fun showAnalyticsChartsSheet(ctx: Context, prefs: SharedPreferences, todayCases: List<RadiationCase>) {
+    fun showAnalyticsChartsSheet(
+        ctx: Context,
+        prefs: SharedPreferences,
+        todayCases: List<RadiationCase>,
+        repo: NafisRepository? = null
+    ) {
         val (dialog, box) = createSheet(
             ctx,
             "تحليلات ورسوم بيانية متقدمة 📊",
-            "فلترة حسب الجهاز • مقارنة الفترات • رسم بياني يومي • توقعات • مشاركة التقرير"
+            "احسب مباشرةً من سيستم النفيس لجميع الحالات أو حسب الحالة والجهاز والمدة"
         )
 
         val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
@@ -426,16 +431,15 @@ object ProTools {
         val todayPatientsAll = allScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
         val todayDateStr = fmt.format(todayCal.time)
 
-        prefs.edit()
-            .putInt("daily_total_$todayDateStr", todayTotalAll)
-            .putInt("daily_patients_$todayDateStr", todayPatientsAll)
-            .apply()
-
         var selectedDays = prefs.getInt("analytics_compare_days", 7).let {
             if (it in listOf(1, 7, 14, 30, 90)) it else 7
         }
+        var selectedStatus = prefs.getInt("analytics_status", 0) // 0=الكل, 2=غير مؤكدة, 1=مؤكدة
         var selectedMod = "ALL"
         var lastReportText = ""
+        val liveCasesByDate = mutableMapOf<String, List<RadiationCase>>()
+        var fetchJob: kotlinx.coroutines.Job? = null
+        dialog.setOnDismissListener { fetchJob?.cancel() }
 
         fun isDexa(c: RadiationCase): Boolean =
             c.examName.contains("DEXA", ignoreCase = true) || c.examName.contains("كثافة")
@@ -456,6 +460,46 @@ object ProTools {
         }
         val periodLabels = listOf(1 to "أمس", 7 to "7 أيام", 14 to "14 يوم", 30 to "30 يوم", 90 to "90 يوم")
         val periodViews = mutableMapOf<Int, TextView>()
+
+        // 1.5 شريط اختيار حالة الحالات (الكل / غير مؤكدة / مؤكدة)
+        val statusRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 8)
+            }
+        }
+        val statusDefs = listOf(0 to "كل الحالات", 2 to "غير مؤكدة", 1 to "مؤكدة")
+        val statusViews = mutableMapOf<Int, TextView>()
+
+        // زر الجلب الحي من سيستم النفيس + شريط التقدم
+        val fetchBtn = TextView(ctx).apply {
+            text = "🔄 حساب مباشر من سيستم النفيس الآن"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(ctx, "#7C3AED", 9f, null, 0)
+            setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 8)
+            }
+        }
+        val fetchStatusTv = TextView(ctx).apply {
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#C4B5FD"))
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(ctx, 4))
+        }
+        val fetchProgress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#A78BFA"))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B333E"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 6)).apply {
+                bottomMargin = dp(ctx, 10)
+            }
+        }
 
         // 2. شريط فلترة الجهاز
         val modFilterScroll = android.widget.HorizontalScrollView(ctx).apply {
@@ -510,6 +554,11 @@ object ProTools {
                 tv.background = roundedBg(ctx, if (active) "#1F6FEB" else "#1C222B", 8f, if (active) null else "#2B333E")
                 tv.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#8B949E"))
             }
+            statusViews.forEach { (st, tv) ->
+                val active = st == selectedStatus
+                tv.background = roundedBg(ctx, if (active) "#7C3AED" else "#1C222B", 8f, if (active) null else "#2B333E")
+                tv.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#8B949E"))
+            }
             modFilterViews.forEach { (m, tv) ->
                 val active = m == selectedMod
                 tv.background = roundedBg(ctx, if (active) "#0D9488" else "#1C222B", 16f, if (active) null else "#2B333E")
@@ -517,13 +566,14 @@ object ProTools {
             }
 
             dynamicContainer.removeAllViews()
-            val scans = allScans.filter { matchesMod(it, selectedMod) }
+            val todayRaw = liveCasesByDate[todayDateStr] ?: todayCases
+            val scans = todayRaw.filter { !it.isContrastAmpoule && matchesMod(it, selectedMod) }
             val todayTotal = scans.size
             val todayPatients = scans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
             val contrastCount = scans.count { it.isContrast }
             val emergencyCount = scans.count { it.isEmergency }
             val threeDCount = scans.count { it.is3D }
-            val ampouleCount = todayCases.count { it.isContrastAmpoule && matchesMod(it, selectedMod) }
+            val ampouleCount = todayRaw.count { it.isContrastAmpoule && matchesMod(it, selectedMod) }
 
             val trendPoints = mutableListOf<Triple<String, Int, Boolean>>() // (label, count, isToday)
             val pastTotals = mutableListOf<Int>()
@@ -532,33 +582,49 @@ object ProTools {
             for (i in selectedDays downTo 1) {
                 val c = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -i) }
                 val dateStr = fmt.format(c.time)
-                val t = prefs.getInt("daily_total_$dateStr", -1)
-                if (t >= 0) {
+                val dayList = liveCasesByDate[dateStr]
+                if (dayList != null) {
+                    val dayScans = dayList.filter { !it.isContrastAmpoule && matchesMod(it, selectedMod) }
+                    val t = dayScans.size
+                    val p = dayScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
                     pastTotals.add(t)
+                    pastPatients.add(p)
                     if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), t, false))
+                } else {
+                    val t = prefs.getInt("daily_total_$dateStr", -1)
+                    if (t >= 0 && selectedMod == "ALL") {
+                        pastTotals.add(t)
+                        if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), t, false))
+                    }
+                    val p = prefs.getInt("daily_patients_$dateStr", -1)
+                    if (p >= 0 && selectedMod == "ALL") pastPatients.add(p)
                 }
-                val p = prefs.getInt("daily_patients_$dateStr", -1)
-                if (p >= 0) pastPatients.add(p)
             }
-            trendPoints.add(Triple("اليوم", todayTotalAll, true))
+            trendPoints.add(Triple("اليوم", todayTotal, true))
 
             val periodLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
             val modLabel = modFilterDefs.firstOrNull { it.first == selectedMod }?.second ?: "الكل"
             val periodSum = pastTotals.sum()
-            val avgTotal = if (pastTotals.isNotEmpty()) (periodSum.toFloat() / pastTotals.size) else todayTotalAll.toFloat()
-            val avgPatients = if (pastPatients.isNotEmpty()) (pastPatients.sum().toFloat() / pastPatients.size) else todayPatientsAll.toFloat()
-            val maxDay = pastTotals.maxOrNull() ?: todayTotalAll
-            val minDay = pastTotals.minOrNull() ?: todayTotalAll
+            val avgTotal = if (pastTotals.isNotEmpty()) (periodSum.toFloat() / pastTotals.size) else todayTotal.toFloat()
+            val avgPatients = if (pastPatients.isNotEmpty()) (pastPatients.sum().toFloat() / pastPatients.size) else todayPatients.toFloat()
+            val maxDay = pastTotals.maxOrNull() ?: todayTotal
+            val minDay = pastTotals.minOrNull() ?: todayTotal
             val diffPct = if (avgTotal > 0f && pastTotals.isNotEmpty()) {
-                (((todayTotalAll - avgTotal) / avgTotal) * 100f).toInt()
+                (((todayTotal - avgTotal) / avgTotal) * 100f).toInt()
             } else 0
 
-            val hourNow = todayCal.get(java.util.Calendar.HOUR_OF_DAY).coerceAtLeast(1)
+            val hourNow = todayCal.get(java.util.Calendar.HOUR_OF_DAY)
             val startH = prefs.getInt("shift_start_hour", 8)
             val endH = prefs.getInt("shift_end_hour", 20)
             val shiftDuration = if (endH > startH) (endH - startH) else (24 - startH + endH)
-            val elapsedHours = (hourNow - startH).coerceIn(1, shiftDuration.coerceAtLeast(1))
-            val projectedShift = ((todayTotalAll.toFloat() / elapsedHours) * shiftDuration).toInt().coerceAtLeast(todayTotalAll)
+            val inShift = if (endH > startH) (hourNow in startH until endH) else (hourNow >= startH || hourNow < endH)
+            val projectedShift = if (inShift) {
+                val elapsed = if (hourNow >= startH) (hourNow - startH) else (24 - startH + hourNow)
+                val safeElapsed = elapsed.coerceIn(1, shiftDuration.coerceAtLeast(1))
+                ((todayTotal.toFloat() / safeElapsed) * shiftDuration).toInt().coerceAtLeast(todayTotal)
+            } else {
+                todayTotal
+            }
             val projectedMonth = (avgTotal * 30f).toInt()
 
             // شبكة KPI (صفين × بطاقتين)
@@ -713,6 +779,141 @@ object ProTools {
             periodRow.addView(tv)
         }
         box.addView(periodRow)
+
+        // اختيار تاريخ مخصص (من - إلى)
+        val fromCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -(selectedDays - 1).coerceAtLeast(0)) }
+        val toCal = (todayCal.clone() as java.util.Calendar)
+        val rangeRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 8)
+            }
+        }
+        val fromTv = TextView(ctx).apply {
+            text = "من: ${fmt.format(fromCal.time)}"
+            setTextColor(Color.parseColor("#E6EDF3"))
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(ctx, "#1C222B", 8f, "#2B333E")
+            setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 6) }
+        }
+        val toTv = TextView(ctx).apply {
+            text = "إلى: ${fmt.format(toCal.time)}"
+            setTextColor(Color.parseColor("#E6EDF3"))
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(ctx, "#1C222B", 8f, "#2B333E")
+            setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun openPicker(target: java.util.Calendar, labelPrefix: String, tv: TextView) {
+            android.app.DatePickerDialog(
+                ctx,
+                { _, y, m, d ->
+                    target.set(y, m, d, 0, 0, 0)
+                    tv.text = "$labelPrefix: ${fmt.format(target.time)}"
+                },
+                target.get(java.util.Calendar.YEAR),
+                target.get(java.util.Calendar.MONTH),
+                target.get(java.util.Calendar.DAY_OF_MONTH)
+            ).show()
+        }
+        fromTv.setOnClickListener { openPicker(fromCal, "من", fromTv) }
+        toTv.setOnClickListener { openPicker(toCal, "إلى", toTv) }
+        rangeRow.addView(fromTv)
+        rangeRow.addView(toTv)
+        box.addView(rangeRow)
+
+        statusDefs.forEachIndexed { idx, (st, label) ->
+            val tv = TextView(ctx).apply {
+                text = label
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(ctx, 6), dp(ctx, 7), dp(ctx, 6), dp(ctx, 7))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < statusDefs.lastIndex) marginEnd = dp(ctx, 6)
+                }
+                setOnClickListener {
+                    selectedStatus = st
+                    prefs.edit().putInt("analytics_status", st).apply()
+                    renderAll()
+                }
+            }
+            statusViews[st] = tv
+            statusRow.addView(tv)
+        }
+        box.addView(statusRow)
+
+        if (repo != null) {
+            box.addView(fetchBtn)
+            box.addView(fetchStatusTv)
+            box.addView(fetchProgress)
+
+            fetchBtn.setOnClickListener {
+                val startC = (fromCal.clone() as java.util.Calendar).apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                val endC = (toCal.clone() as java.util.Calendar).apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                if (startC.after(endC)) {
+                    Toast.makeText(ctx, "تاريخ (من) يجب أن يكون قبل أو يساوي تاريخ (إلى)", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val datesToFetch = mutableListOf<String>()
+                val cursor = startC.clone() as java.util.Calendar
+                while (!cursor.after(endC) && datesToFetch.size < 92) {
+                    datesToFetch.add(fmt.format(cursor.time))
+                    cursor.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                }
+
+                fetchJob?.cancel()
+                fetchStatusTv.visibility = View.VISIBLE
+                fetchProgress.visibility = View.VISIBLE
+                fetchProgress.progress = 0
+                fetchBtn.isEnabled = false
+                fetchBtn.alpha = 0.7f
+
+                fetchJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                    try {
+                        datesToFetch.forEachIndexed { idx, dStr ->
+                            fetchStatusTv.text = "جارِ جلب بيانات يوم ${idx + 1} من ${datesToFetch.size} ($dStr)..."
+                            val cases = repo.fetchCases(status = selectedStatus, dateStr = dStr)
+                            liveCasesByDate[dStr] = cases
+                            val dScans = cases.filter { !it.isContrastAmpoule }
+                            val dPatients = dScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
+                            prefs.edit()
+                                .putInt("daily_total_$dStr", dScans.size)
+                                .putInt("daily_patients_$dStr", dPatients)
+                                .apply()
+                            fetchProgress.progress = (((idx + 1) * 100) / datesToFetch.size)
+                            renderAll()
+                        }
+                        fetchStatusTv.text = "تم حساب ${datesToFetch.size} يوم مباشرةً من سيستم النفيس ✅"
+                        fetchStatusTv.setTextColor(Color.parseColor("#34D399"))
+                    } catch (_: SessionExpiredException) {
+                        fetchStatusTv.text = "انتهت جلسة النفيس — سجّل الدخول أولاً"
+                        fetchStatusTv.setTextColor(Color.parseColor("#F87171"))
+                    } catch (e: Exception) {
+                        fetchStatusTv.text = "تعذر الجلب: ${e.message ?: "خطأ في الاتصال"}"
+                        fetchStatusTv.setTextColor(Color.parseColor("#F87171"))
+                    } finally {
+                        fetchBtn.isEnabled = true
+                        fetchBtn.alpha = 1f
+                    }
+                }
+            }
+        }
 
         modFilterDefs.forEachIndexed { idx, (id, label) ->
             val tv = TextView(ctx).apply {

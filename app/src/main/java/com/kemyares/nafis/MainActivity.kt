@@ -1706,7 +1706,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(makeSheetOptionRow(
             "رسوم بيانية — الأجهزة وأيام الذروة", "نسبة كل جهاز وأكتر أيام الأسبوع زحمة", iconKind = "report",
             iconColor = Palette.PURPLE_TEXT, trailingText = "عرض"
-        ) { dialog.dismiss(); ProTools.showAnalyticsChartsSheet(this, prefs, allCases) })
+        ) { dialog.dismiss(); ProTools.showAnalyticsChartsSheet(this, prefs, allCases, repo) })
 
         container.addView(makeSheetOptionRow(
             "تخصيص أزرار الكارت", "إخفاء أو إظهار (شير / واتساب / QR / شكوى / تفاصيل / نفيس)", iconKind = "edit",
