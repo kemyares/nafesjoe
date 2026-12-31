@@ -684,6 +684,54 @@ object ProTools {
             }
             dynamicContainer.addView(flagsCard)
 
+            // إجمالي الفترة كلها (فحوصات / مرضى / صبغة / أمبولات / طوارئ / 3D)
+            val allLivePeriodCases = liveCasesByDate.values.flatten().filter { matchesMod(it, selectedMod) }
+            val allLiveScans = allLivePeriodCases.filter { !it.isContrastAmpoule }
+            val periodTotalExams = if (allLiveScans.isNotEmpty()) allLiveScans.size else (periodSum + todayTotal)
+            val periodTotalPatients = if (allLiveScans.isNotEmpty()) {
+                allLiveScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
+            } else {
+                pastPatients.sum() + todayPatients
+            }
+            val periodContrast = allLiveScans.count { it.isContrast }
+            val periodAmpoules = allLivePeriodCases.count { it.isContrastAmpoule }
+            val periodEmergency = allLiveScans.count { it.isEmergency }
+            val period3D = allLiveScans.count { it.is3D }
+
+            val periodTotalsCard = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(ctx, "#161B22", 10f, "#2B333E")
+                setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(ctx, 12)
+                }
+            }
+            periodTotalsCard.addView(TextView(ctx).apply {
+                text = if (allLiveScans.isNotEmpty()) {
+                    "🧮 إجمالي الفترة من السيستم ($periodLabel • $modLabel)"
+                } else {
+                    "🧮 إجمالي الفترة ($periodLabel • $modLabel)"
+                }
+                setTextColor(Color.parseColor("#38BDF8"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(ctx, 6))
+            })
+            periodTotalsCard.addView(TextView(ctx).apply {
+                text = buildString {
+                    appendLine("• إجمالي الفحوصات: $periodTotalExams فحص  |  إجمالي المرضى: $periodTotalPatients مريض")
+                    if (allLiveScans.isNotEmpty()) {
+                        append("• صبغة: $periodContrast  |  أمبول: $periodAmpoules  |  طوارئ: $periodEmergency  |  3D: $period3D")
+                    } else {
+                        append("• اضغط (حساب مباشر من سيستم النفيس) لحساب الصبغة والطوارئ والـ 3D لكل الفترة.")
+                    }
+                }
+                setTextColor(Color.parseColor("#F0F6FC"))
+                textSize = 11.5f
+                setLineSpacing(dp(ctx, 3).toFloat(), 1f)
+            })
+            dynamicContainer.addView(periodTotalsCard)
+
             // رسم بياني يومي بالأعمدة (Trend Bar Chart)
             dynamicContainer.addView(TextView(ctx).apply {
                 text = "📊 المخطط اليومي (آخر $periodLabel — إجمالي المحفوظ: $periodSum)"
