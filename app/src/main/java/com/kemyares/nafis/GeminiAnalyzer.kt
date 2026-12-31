@@ -140,15 +140,13 @@ object GeminiAnalyzer {
 
     private fun backupEndpointAndModels(provider: String): Pair<String, List<String>> = when (provider.uppercase()) {
         "GROQ" -> "https://api.groq.com/openai/v1/chat/completions" to listOf(
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            "meta-llama/llama-4-maverick-17b-128e-instruct"
+            "meta-llama/llama-4-scout-17b-16e-instruct"
         )
         "OPENAI" -> "https://api.openai.com/v1/chat/completions" to listOf("gpt-4o-mini")
         else -> "https://openrouter.ai/api/v1/chat/completions" to listOf(
             "openrouter/free",
             "google/gemma-3-27b-it:free",
-            "google/gemma-3-12b-it:free",
-            "meta-llama/llama-4-scout:free"
+            "google/gemma-3-12b-it:free"
         )
     }
 
