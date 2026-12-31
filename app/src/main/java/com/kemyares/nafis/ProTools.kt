@@ -412,69 +412,154 @@ object ProTools {
 
     // --- 3. رسوم بيانية بسيطة للأجهزة وأوقات الذروة ---
     fun showAnalyticsChartsSheet(ctx: Context, prefs: SharedPreferences, todayCases: List<RadiationCase>) {
-        val (dialog, box) = createSheet(ctx, "رسوم بيانية — الأجهزة وأيام الذروة", "تحليل توزيع الأجهزة اليوم ومقارنة الأيام وتوقع نهاية الشيفت")
+        val (dialog, box) = createSheet(
+            ctx,
+            "رسوم بيانية — الأجهزة والمقارنة والتوقعات",
+            "اختر مدة المقارنة لمشاهدة عدد الحالات والمرضى والمتوسط والتوقعات"
+        )
 
-        // قسم 0: مقارنة اليوم مقابل أمس والأسبوع الماضي + توقع نهاية الشيفت
         val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
         val todayCal = java.util.Calendar.getInstance()
-        val yestCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
-        val weekCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -7) }
+        val scans = todayCases.filter { !it.isContrastAmpoule }
+        val todayTotal = scans.size
+        val todayPatients = scans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
         val todayKey = "daily_total_${fmt.format(todayCal.time)}"
-        val yestKey = "daily_total_${fmt.format(yestCal.time)}"
-        val weekKey = "daily_total_${fmt.format(weekCal.time)}"
+        val todayPatientsKey = "daily_patients_${fmt.format(todayCal.time)}"
+        prefs.edit()
+            .putInt(todayKey, todayTotal)
+            .putInt(todayPatientsKey, todayPatients)
+            .apply()
 
-        val todayTotal = todayCases.count { !it.isContrastAmpoule }
-        prefs.edit().putInt(todayKey, todayTotal).apply()
-        val yestTotal = prefs.getInt(yestKey, -1)
-        val weekTotal = prefs.getInt(weekKey, -1)
+        var selectedDays = prefs.getInt("analytics_compare_days", 7).let {
+            if (it in listOf(1, 7, 14, 30)) it else 7
+        }
 
-        val hourNow = todayCal.get(java.util.Calendar.HOUR_OF_DAY).coerceAtLeast(1)
-        val startH = prefs.getInt("shift_start_hour", 8)
-        val endH = prefs.getInt("shift_end_hour", 20)
-        val shiftDuration = if (endH > startH) (endH - startH) else (24 - startH + endH)
-        val elapsedHours = (hourNow - startH).coerceIn(1, shiftDuration.coerceAtLeast(1))
-        val projected = ((todayTotal.toFloat() / elapsedHours) * shiftDuration).toInt().coerceAtLeast(todayTotal)
-
-        val compareCard = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
-            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+        // شريط اختيار مدة المقارنة
+        val periodRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(ctx, 12)
+                bottomMargin = dp(ctx, 10)
             }
         }
-        compareCard.addView(TextView(ctx).apply {
-            text = "📈 مقارنة اليوم وتوقع نهاية الشيفت"
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(ctx, 6))
-        })
-        compareCard.addView(TextView(ctx).apply {
-            val yestTxt = if (yestTotal >= 0) "$yestTotal حالة" else "لا توجد بيانات"
-            val weekTxt = if (weekTotal >= 0) "$weekTotal حالة" else "لا توجد بيانات"
-            text = "• اليوم: $todayTotal حالة\n• أمس: $yestTxt\n• نفس اليوم الأسبوع الماضي: $weekTxt\n• التوقّع لنهاية الشيفت: ~$projected حالة"
-            setTextColor(Color.parseColor("#F0F6FC"))
-            textSize = 12f
-            setLineSpacing(dp(ctx, 3).toFloat(), 1f)
-        })
-        box.addView(compareCard)
+        val periodLabels = listOf(1 to "أمس", 7 to "7 أيام", 14 to "14 يوم", 30 to "30 يوم")
+        val periodViews = mutableMapOf<Int, TextView>()
+        val dynamicContainer = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+
+        fun renderComparison() {
+            periodViews.forEach { (d, tv) ->
+                val active = d == selectedDays
+                tv.background = roundedBg(ctx, if (active) "#1F6FEB" else "#1C222B", 8f, if (active) null else "#2B333E")
+                tv.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#8B949E"))
+            }
+
+            dynamicContainer.removeAllViews()
+            val pastTotals = mutableListOf<Int>()
+            val pastPatients = mutableListOf<Int>()
+            for (i in 1..selectedDays) {
+                val c = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -i) }
+                val dateStr = fmt.format(c.time)
+                val t = prefs.getInt("daily_total_$dateStr", -1)
+                if (t >= 0) pastTotals.add(t)
+                val p = prefs.getInt("daily_patients_$dateStr", -1)
+                if (p >= 0) pastPatients.add(p)
+            }
+
+            val periodLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
+            val periodSum = pastTotals.sum()
+            val avgTotal = if (pastTotals.isNotEmpty()) (periodSum.toFloat() / pastTotals.size) else todayTotal.toFloat()
+            val avgPatients = if (pastPatients.isNotEmpty()) (pastPatients.sum().toFloat() / pastPatients.size) else todayPatients.toFloat()
+            val diffPct = if (avgTotal > 0f && pastTotals.isNotEmpty()) {
+                (((todayTotal - avgTotal) / avgTotal) * 100f).toInt()
+            } else 0
+
+            val hourNow = todayCal.get(java.util.Calendar.HOUR_OF_DAY).coerceAtLeast(1)
+            val startH = prefs.getInt("shift_start_hour", 8)
+            val endH = prefs.getInt("shift_end_hour", 20)
+            val shiftDuration = if (endH > startH) (endH - startH) else (24 - startH + endH)
+            val elapsedHours = (hourNow - startH).coerceIn(1, shiftDuration.coerceAtLeast(1))
+            val projectedShift = ((todayTotal.toFloat() / elapsedHours) * shiftDuration).toInt().coerceAtLeast(todayTotal)
+            val projectedMonth = (avgTotal * 30f).toInt()
+
+            val compareCard = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+                setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(ctx, 12)
+                }
+            }
+            compareCard.addView(TextView(ctx).apply {
+                text = "📈 مقارنة اليوم بآخر ($periodLabel) والتوقعات"
+                setTextColor(Color.parseColor("#38BDF8"))
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(ctx, 6))
+            })
+            val diffLine = when {
+                pastTotals.isEmpty() -> "• لا توجد بيانات محفوظة كافية في هذه المدة بعد."
+                diffPct > 0 -> "• عن المتوسط: أعلى بـ +$diffPct%"
+                diffPct < 0 -> "• عن المتوسط: أقل بـ $diffPct%"
+                else -> "• عن المتوسط: مطابق تقريباً للمتوسط"
+            }
+            compareCard.addView(TextView(ctx).apply {
+                text = buildString {
+                    appendLine("• اليوم: $todayTotal فحص  |  $todayPatients مريض")
+                    if (pastTotals.isNotEmpty()) {
+                        appendLine("• أيام محفوظة في المدة: ${pastTotals.size} يوم (إجمالي $periodSum فحص)")
+                        appendLine("• المتوسط اليومي: ${String.format(Locale.ENGLISH, "%.1f", avgTotal)} فحص  |  ${String.format(Locale.ENGLISH, "%.1f", avgPatients)} مريض")
+                    }
+                    appendLine(diffLine)
+                    appendLine("• التوقّع لنهاية الشيفت: ~$projectedShift فحص")
+                    append("• التوقّع الشهري (على المتوسط): ~$projectedMonth فحص")
+                }
+                setTextColor(Color.parseColor("#F0F6FC"))
+                textSize = 12f
+                setLineSpacing(dp(ctx, 3).toFloat(), 1f)
+            })
+            dynamicContainer.addView(compareCard)
+        }
+
+        periodLabels.forEachIndexed { idx, (days, label) ->
+            val tv = TextView(ctx).apply {
+                text = label
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(ctx, 6), dp(ctx, 7), dp(ctx, 6), dp(ctx, 7))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < periodLabels.lastIndex) marginEnd = dp(ctx, 6)
+                }
+                setOnClickListener {
+                    selectedDays = days
+                    prefs.edit().putInt("analytics_compare_days", days).apply()
+                    renderComparison()
+                }
+            }
+            periodViews[days] = tv
+            periodRow.addView(tv)
+        }
+        box.addView(periodRow)
+        box.addView(dynamicContainer)
+        renderComparison()
 
         // قسم 1: توزيع أجهزة اليوم
         box.addView(TextView(ctx).apply {
-            text = "📊 توزيع الأجهزة (الحالات المعروضة حاليًا)"
+            text = "📊 توزيع الأجهزة والفحوصات اليوم ($todayTotal فحص • $todayPatients مريض)"
             setTextColor(Color.parseColor("#F0F6FC"))
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(ctx, 8))
         })
 
-        val scans = todayCases.filter { !it.isContrastAmpoule }
         val total = scans.size.coerceAtLeast(1)
+        val dexaCount = scans.count { it.examName.contains("DEXA", ignoreCase = true) || it.examName.contains("كثافة") }
+        val otherCount = scans.count { it.modality == "OTHER" } - dexaCount
         val mods = listOf(
             Triple("MRI (رنين)", scans.count { it.modality == "MRI" }, "#C9A7FF"),
             Triple("CT (مقطعية)", scans.count { it.modality == "CT" }, "#79C0FF"),
-            Triple("CR (عادية)", scans.count { it.modality == "CR" }, "#56D364")
+            Triple("CR (عادية)", scans.count { it.modality == "CR" }, "#56D364"),
+            Triple("DEXA (هشاشة)", dexaCount.coerceAtLeast(0), "#F2CC60"),
+            Triple("أخرى", otherCount.coerceAtLeast(0), "#8B949E")
         )
 
         val modCard = LinearLayout(ctx).apply {
@@ -497,7 +582,7 @@ object ProTools {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             header.addView(TextView(ctx).apply {
-                text = "$count ($pct%)"
+                text = "$count فحص ($pct%)"
                 setTextColor(Color.parseColor(colorHex))
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
