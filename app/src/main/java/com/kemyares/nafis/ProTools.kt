@@ -26,6 +26,9 @@ import androidx.core.content.FileProvider
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -1549,13 +1552,13 @@ object ProTools {
                         val totalDays = datesToFetch.size
                         for (batch in datesToFetch.chunked(5)) {
                             fetchStatusTv.text = "جارِ جلب البيانات بالتوازي ($completed من $totalDays يوم)..."
-                            val batchResults = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                kotlinx.coroutines.coroutineScope {
+                            val batchResults: List<Pair<String, List<RadiationCase>>> = withContext(Dispatchers.IO) {
+                                coroutineScope {
                                     batch.map { dStr ->
-                                        kotlinx.coroutines.async {
+                                        async {
                                             dStr to repo.fetchCases(status = selectedStatus, dateStr = dStr)
                                         }
-                                    }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
+                                    }.awaitAll()
                                 }
                             }
                             batchResults.forEach { (dStr, cases) ->
