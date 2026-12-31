@@ -861,6 +861,7 @@ object ProTools {
         val metricDefs = listOf(
             "EXAMS_ALL" to "فحوصات + أمبولات",
             "EXAMS_NO_AMP" to "بدون أمبولات",
+            "CONTRAST_ALL" to "صبغة + أمبولات",
             "PATIENTS" to "عدد المرضى"
         )
         val metricRow = LinearLayout(ctx).apply {
@@ -1011,15 +1012,16 @@ object ProTools {
             val todayScansNoAmp = scans.filter { !it.isContrastAmpoule }
             val todayTotal = scans.size
             val todayPatients = scans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
-            val todayMetricVal = when (selectedMetric) {
-                "EXAMS_NO_AMP" -> todayScansNoAmp.size
-                "PATIENTS" -> todayPatients
-                else -> todayTotal
-            }
             val contrastCount = scans.count { it.isContrast }
             val emergencyCount = scans.count { it.isEmergency }
             val threeDCount = scans.count { it.is3D }
             val ampouleCount = todayRaw.count { it.isContrastAmpoule && matchesMod(it, selectedMod) }
+            val todayMetricVal = when (selectedMetric) {
+                "EXAMS_NO_AMP" -> todayScansNoAmp.size
+                "CONTRAST_ALL" -> contrastCount + ampouleCount
+                "PATIENTS" -> todayPatients
+                else -> todayTotal
+            }
 
             val trendPoints = mutableListOf<Triple<String, Int, Boolean>>() // (label, count, isToday)
             val pastTotals = mutableListOf<Int>()
@@ -1033,9 +1035,11 @@ object ProTools {
                     val dayScans = dayList.filter { matchesMod(it, selectedMod) }
                     val tAll = dayScans.size
                     val tNoAmp = dayScans.count { !it.isContrastAmpoule }
+                    val tContrastAll = dayScans.count { it.isContrast || it.isContrastAmpoule }
                     val p = dayScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
                     val metricVal = when (selectedMetric) {
                         "EXAMS_NO_AMP" -> tNoAmp
+                        "CONTRAST_ALL" -> tContrastAll
                         "PATIENTS" -> p
                         else -> tAll
                     }
