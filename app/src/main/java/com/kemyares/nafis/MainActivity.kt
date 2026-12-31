@@ -1921,7 +1921,34 @@ class MainActivity : AppCompatActivity() {
             text = "أضف كل مفتاح في خانة مستقلة. عند ضغط أو انتهاء حصة أي مفتاح، ينتقل التطبيق تلقائياً للمفتاح التالي."
             setTextColor(Color.parseColor(Palette.TEXT_MUTED))
             textSize = 12f
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(12))
+        })
+
+        var conciseMode = prefs.getBoolean("ai_concise_mode", false)
+        val conciseCard = makeSheetOptionRow(
+            "إجابات مختصرة (توفير الرصيد)",
+            "عند التفعيل: إجابة قصيرة وسريعة توفر نحو 65% من الرصيد. عند الإغلاق: شرح مفصّل كامل.",
+            iconKind = "gear",
+            iconColor = Palette.TEAL_TEXT,
+            trailingText = if (conciseMode) "مفعّل" else "مغلق",
+            trailingBg = if (conciseMode) Palette.TEAL_SOFT_BG else Palette.SURFACE_ELEV,
+            trailingColor = if (conciseMode) Palette.TEAL_TEXT else Palette.TEXT_SECONDARY
+        ) {}
+        body.addView(conciseCard.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+            setOnClickListener {
+                conciseMode = !conciseMode
+                prefs.edit().putBoolean("ai_concise_mode", conciseMode).apply()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (conciseMode) "تم تفعيل الإجابات المختصرة (توفير الرصيد)" else "تم الرجوع للشرح المفصّل الكامل",
+                    Toast.LENGTH_SHORT
+                ).show()
+                page.dismiss()
+                showAiKeysSettingsSheet(onSaved)
+            }
         })
 
         val geminiInputs = mutableListOf<String>()
@@ -3799,12 +3826,14 @@ class MainActivity : AppCompatActivity() {
             translatedTv.text = "جارِ التحليل الطبي بواسطة $label..."
             uiScope.launch {
                 try {
+                    val concise = prefs.getBoolean("ai_concise_mode", false)
                     val analysis = GeminiAnalyzer.analyzeAttachment(
                         gemKeysToUse,
                         bytes,
                         rawText,
                         provToUse,
-                        bkKeysToUse
+                        bkKeysToUse,
+                        concise
                     )
                     arabicText = analysis
                     translatedTv.text = formatGeminiText(analysis)

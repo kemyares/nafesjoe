@@ -157,38 +157,51 @@ object GeminiAnalyzer {
         imageBytes: ByteArray,
         extractedText: String = "",
         backupProvider: String = "OPENROUTER",
-        backupKey: String = ""
+        backupKey: String = "",
+        concise: Boolean = false
     ): String = withContext(Dispatchers.IO) {
-        val prompt = buildString {
-            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بأسلوب واضح ومنظّم ومبسّط.")
-            appendLine("لا تستخدم علامات ** أو ### أو markdown في الإجابة.")
-            appendLine("اقرأ كل ما هو مكتوب داخل الصورة بعناية، ثم أجب بالعربية بهذا التنسيق بالضبط:")
-            appendLine()
-            appendLine("📝 نص الريكوست كما هو:")
-            appendLine("...")
-            appendLine()
-            appendLine("🔬 نوع الفحص المطلوب:")
-            appendLine("...")
-            appendLine()
-            appendLine("🧠 شرح الفحص والبروتوكول:")
-            appendLine("(ماذا يشمل الفحص، ولماذا يُطلب، وما أهم الـ sequences)")
-            appendLine()
-            appendLine("🩺 شرح الأمراض والمصطلحات والتاريخ المرضي:")
-            appendLine("(اشرح كل مرض أو مصطلح طبي أو اختصار موجود في الريكوست مع كتابة المصطلح بالإنجليزية بين قوسين، واشرح معناه ببساطة)")
-            appendLine()
-            appendLine("📋 ملخص الحالة والشكوى:")
-            appendLine("...")
-            appendLine()
-            appendLine("⚠️ ملاحظات مهمة للفني:")
-            appendLine("(الصبغة، الصيام، وظائف الكلى، أي تحضير خاص أو علامة عاجلة)")
-            if (extractedText.isNotBlank()) {
+        val prompt = if (concise) {
+            buildString {
+                appendLine("أنت مساعد أشعة طبي. أجب بالعربية باختصار شديد بدون markdown أو ** وبحد أقصى 6 أسطر:")
+                appendLine("🔬 الفحص: ...")
+                appendLine("🩺 التشخيص/الشكوى: ...")
+                appendLine("⚠️ ملاحظة للفني (صبغة/تحضير): ...")
+                if (extractedText.isNotBlank()) {
+                    appendLine("نص مساعد: ${extractedText.take(800)}")
+                }
+            }
+        } else {
+            buildString {
+                appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بأسلوب واضح ومنظّم ومبسّط.")
+                appendLine("لا تستخدم علامات ** أو ### أو markdown في الإجابة.")
+                appendLine("اقرأ كل ما هو مكتوب داخل الصورة بعناية، ثم أجب بالعربية بهذا التنسيق بالضبط:")
                 appendLine()
-                appendLine("نص مستخرج مسبقاً للمساعدة:")
-                appendLine(extractedText.take(2000))
+                appendLine("📝 نص الريكوست كما هو:")
+                appendLine("...")
+                appendLine()
+                appendLine("🔬 نوع الفحص المطلوب:")
+                appendLine("...")
+                appendLine()
+                appendLine("🧠 شرح الفحص والبروتوكول:")
+                appendLine("(ماذا يشمل الفحص، ولماذا يُطلب، وما أهم الـ sequences)")
+                appendLine()
+                appendLine("🩺 شرح الأمراض والمصطلحات والتاريخ المرضي:")
+                appendLine("(اشرح كل مرض أو مصطلح طبي أو اختصار موجود في الريكوست مع كتابة المصطلح بالإنجليزية بين قوسين، واشرح معناه ببساطة)")
+                appendLine()
+                appendLine("📋 ملخص الحالة والشكوى:")
+                appendLine("...")
+                appendLine()
+                appendLine("⚠️ ملاحظات مهمة للفني:")
+                appendLine("(الصبغة، الصيام، وظائف الكلى، أي تحضير خاص أو علامة عاجلة)")
+                if (extractedText.isNotBlank()) {
+                    appendLine()
+                    appendLine("نص مستخرج مسبقاً للمساعدة:")
+                    appendLine(extractedText.take(2000))
+                }
             }
         }
 
-        return@withContext callWithAllProviders(apiKey, backupProvider, backupKey, prompt, imageBytes)
+        return@withContext callWithAllProviders(apiKey, backupProvider, backupKey, prompt, imageBytes, concise)
     }
 
     suspend fun askQuestion(
@@ -197,24 +210,29 @@ object GeminiAnalyzer {
         previousAnalysis: String,
         question: String,
         backupProvider: String = "OPENROUTER",
-        backupKey: String = ""
+        backupKey: String = "",
+        concise: Boolean = false
     ): String = withContext(Dispatchers.IO) {
         val q = question.trim()
         require(q.isNotEmpty()) { "اكتب سؤالك أولاً" }
 
         val prompt = buildString {
-            appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
-            appendLine("لا تستخدم علامات ** أو ### أو markdown في الإجابة.")
+            if (concise) {
+                appendLine("أنت مساعد أشعة طبي. أجب بالعربية باختصار شديد (سطرين إلى 3 أسطر) بدون ** أو markdown.")
+            } else {
+                appendLine("أنت مساعد أشعة طبي محترف تتحدث العربية بوضوح واختصار.")
+                appendLine("لا تستخدم علامات ** أو ### أو markdown في الإجابة.")
+            }
             if (previousAnalysis.isNotBlank()) {
                 appendLine("التحليل السابق لهذه الحالة:")
-                appendLine(previousAnalysis.take(2000))
+                appendLine(previousAnalysis.take(if (concise) 800 else 2000))
                 appendLine()
             }
             appendLine("سؤال المستخدم:")
             appendLine(q)
         }
 
-        return@withContext callWithAllProviders(apiKey, backupProvider, backupKey, prompt, imageBytes)
+        return@withContext callWithAllProviders(apiKey, backupProvider, backupKey, prompt, imageBytes, concise)
     }
 
     private fun callWithAllProviders(
@@ -222,8 +240,10 @@ object GeminiAnalyzer {
         backupProvider: String,
         backupKey: String,
         prompt: String,
-        imageBytes: ByteArray
+        imageBytes: ByteArray,
+        concise: Boolean = false
     ): String {
+        val maxTokens = if (concise) 320 else 900
         val keys = parseKeys(rawGeminiKeys)
         val compressed = if (imageBytes.isNotEmpty()) compressForUpload(imageBytes) else ByteArray(0)
         val b64 = if (compressed.isNotEmpty()) Base64.encodeToString(compressed, Base64.NO_WRAP) else ""
@@ -250,7 +270,7 @@ object GeminiAnalyzer {
                 for (model in models) {
                     val payload = JSONObject()
                         .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                        .put("generationConfig", JSONObject().put("maxOutputTokens", 900))
+                        .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
                     val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
                     val req = Request.Builder()
                         .url(url)
@@ -304,7 +324,7 @@ object GeminiAnalyzer {
                 for (model in models) {
                     val payload = JSONObject()
                         .put("model", model)
-                        .put("max_tokens", 900)
+                        .put("max_tokens", maxTokens)
                         .put(
                             "messages",
                             JSONArray().put(
