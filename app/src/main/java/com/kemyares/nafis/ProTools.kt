@@ -732,6 +732,67 @@ object ProTools {
             })
             dynamicContainer.addView(periodTotalsCard)
 
+            // تفصيل كل فحص اتعمل واتضاف على السيستم (مجمّع باسم الفحص ومرتب بالأكثر)
+            val sourceForExams = if (allLiveScans.isNotEmpty()) allLiveScans else scans
+            if (sourceForExams.isNotEmpty()) {
+                val groupedExams = sourceForExams
+                    .groupBy { it.examName.trim().ifBlank { "بدون اسم" } }
+                    .mapValues { it.value.size }
+                    .entries
+                    .sortedByDescending { it.value }
+                val maxExamCount = (groupedExams.firstOrNull()?.value ?: 1).coerceAtLeast(1)
+                val totalExamCount = sourceForExams.size.coerceAtLeast(1)
+
+                val examCard = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+                    setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(ctx, 12)
+                    }
+                }
+                examCard.addView(TextView(ctx).apply {
+                    text = "📋 كل الفحوصات المضافة (${groupedExams.size} نوع • $totalExamCount فحص)"
+                    setTextColor(Color.parseColor("#34D399"))
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, 0, 0, dp(ctx, 8))
+                })
+                groupedExams.take(40).forEach { (examName, count) ->
+                    val pct = (count * 100) / totalExamCount
+                    val rowHeader = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    rowHeader.addView(TextView(ctx).apply {
+                        text = examName
+                        setTextColor(Color.parseColor("#F0F6FC"))
+                        textSize = 11.5f
+                        maxLines = 2
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = dp(ctx, 8)
+                        }
+                    })
+                    rowHeader.addView(TextView(ctx).apply {
+                        text = "$count ($pct%)"
+                        setTextColor(Color.parseColor("#38BDF8"))
+                        textSize = 11.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
+                    examCard.addView(rowHeader)
+                    examCard.addView(ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = maxExamCount
+                        progress = count
+                        progressTintList = ColorStateList.valueOf(Color.parseColor("#10B981"))
+                        progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B333E"))
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 5)).apply {
+                            topMargin = dp(ctx, 3); bottomMargin = dp(ctx, 8)
+                        }
+                    })
+                }
+                dynamicContainer.addView(examCard)
+            }
+
             // رسم بياني يومي بالأعمدة (Trend Bar Chart)
             dynamicContainer.addView(TextView(ctx).apply {
                 text = "📊 المخطط اليومي (آخر $periodLabel — إجمالي المحفوظ: $periodSum)"
