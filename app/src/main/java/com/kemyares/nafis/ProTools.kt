@@ -1175,7 +1175,7 @@ object ProTools {
             val ampouleCount = todayRaw.count { it.isContrastAmpoule && matchesMod(it, selectedMod) }
             val todayMetricVal = when (selectedMetric) {
                 "EXAMS_NO_AMP" -> todayScansNoAmp.size
-                "CONTRAST_ALL" -> contrastCount + ampouleCount
+                "CONTRAST_ALL" -> scans.count { it.isContrast || it.isContrastAmpoule }
                 "PATIENTS" -> todayPatients
                 else -> todayTotal
             }
@@ -1300,8 +1300,20 @@ object ProTools {
                     bottomMargin = dp(ctx, 6)
                 }
             }
-            kpiRow1.addView(makeKpiTile("اليوم ($modLabel)", "$todayTotal فحص", "$todayPatients مريض فريد", "#38BDF8"))
-            kpiRow1.addView(makeKpiTile("المتوسط ($periodLabel)", String.format(Locale.ENGLISH, "%.1f", avgTotal), "${String.format(Locale.ENGLISH, "%.1f", avgPatients)} مريض/يوم", "#34D399").apply {
+            val metricUnit = when (selectedMetric) {
+                "EXAMS_NO_AMP" -> "بدون أمبول"
+                "CONTRAST_ALL" -> "صبغة+أمبول"
+                "PATIENTS" -> "مريض"
+                else -> "فحص"
+            }
+            val metricShortTitle = when (selectedMetric) {
+                "EXAMS_NO_AMP" -> "بدون أمبولات"
+                "CONTRAST_ALL" -> "صبغة + أمبولات"
+                "PATIENTS" -> "عدد المرضى"
+                else -> "فحوصات + أمبولات"
+            }
+            kpiRow1.addView(makeKpiTile("اليوم — $metricShortTitle", "$todayMetricVal $metricUnit", "الكل: $todayTotal فحص | $todayPatients مريض", "#38BDF8"))
+            kpiRow1.addView(makeKpiTile("المتوسط ($periodLabel)", String.format(Locale.ENGLISH, "%.1f", avgTotal), "$metricUnit/يوم • ${String.format(Locale.ENGLISH, "%.1f", avgPatients)} مريض", "#34D399").apply {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
             })
             dynamicContainer.addView(kpiRow1)
@@ -1324,25 +1336,27 @@ object ProTools {
             })
             dynamicContainer.addView(kpiRow2)
 
-            // شريط خصائص اليوم (صبغة / طوارئ / 3D / أمبولات)
+            // شريط خصائص اليوم (صبغة+أمبول / صبغة / أمبول / طوارئ / 3D)
+            val todayContrastAll = scans.count { it.isContrast || it.isContrastAmpoule }
             val flagsCard = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
-                setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8))
+                setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(ctx, 12)
                 }
             }
             listOf(
+                Triple("صبغة+أمبول", todayContrastAll, "#F59E0B"),
                 Triple("صبغة", contrastCount, "#F2CC60"),
+                Triple("أمبول", ampouleCount, "#38BDF8"),
                 Triple("طوارئ", emergencyCount, "#F87171"),
-                Triple("3D", threeDCount, "#A78BFA"),
-                Triple("أمبول", ampouleCount, "#38BDF8")
+                Triple("3D", threeDCount, "#A78BFA")
             ).forEach { (lbl, cnt, col) ->
                 flagsCard.addView(TextView(ctx).apply {
                     text = "$lbl: $cnt"
                     setTextColor(Color.parseColor(col))
-                    textSize = 11.5f
+                    textSize = 10.5f
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -1350,10 +1364,11 @@ object ProTools {
             }
             dynamicContainer.addView(flagsCard)
 
-            // إجمالي الفترة كلها (فحوصات / مرضى / صبغة / أمبولات / طوارئ / 3D)
+            // إجمالي الفترة كلها (فحوصات / بدون أمبولات / مرضى / صبغة+أمبول / صبغة / أمبولات / طوارئ / 3D)
             val allLivePeriodCases = liveCasesByDate.values.flatten().filter { matchesMod(it, selectedMod) }
             val allLiveScans = allLivePeriodCases
             val periodTotalExams = if (allLiveScans.isNotEmpty()) allLiveScans.size else (periodSum + todayTotal)
+            val periodTotalNoAmp = if (allLiveScans.isNotEmpty()) allLiveScans.count { !it.isContrastAmpoule } else periodTotalExams
             val periodTotalPatients = if (allLiveScans.isNotEmpty()) {
                 allLiveScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
             } else {
@@ -1361,6 +1376,7 @@ object ProTools {
             }
             val periodContrast = allLiveScans.count { it.isContrast }
             val periodAmpoules = allLivePeriodCases.count { it.isContrastAmpoule }
+            val periodContrastAll = allLiveScans.count { it.isContrast || it.isContrastAmpoule }
             val periodEmergency = allLiveScans.count { it.isEmergency }
             val period3D = allLiveScans.count { it.is3D }
 
@@ -1385,7 +1401,8 @@ object ProTools {
             })
             periodTotalsCard.addView(TextView(ctx).apply {
                 text = buildString {
-                    appendLine("• إجمالي الفحوصات: $periodTotalExams فحص  |  إجمالي المرضى: $periodTotalPatients مريض")
+                    appendLine("• فحوصات + أمبولات: $periodTotalExams  |  بدون أمبولات: $periodTotalNoAmp")
+                    appendLine("• إجمالي المرضى: $periodTotalPatients مريض  |  صبغة + أمبولات: $periodContrastAll")
                     if (allLiveScans.isNotEmpty()) {
                         append("• صبغة: $periodContrast  |  أمبول: $periodAmpoules  |  طوارئ: $periodEmergency  |  3D: $period3D")
                     } else {
