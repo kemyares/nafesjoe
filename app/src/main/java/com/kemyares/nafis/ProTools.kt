@@ -617,15 +617,15 @@ object ProTools {
                         "PATIENTS" -> p
                         else -> tAll
                     }
-                    pastTotals.add(tAll)
+                    pastTotals.add(metricVal)
                     pastPatients.add(p)
                     if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), metricVal, false))
                 } else {
                     val t = prefs.getInt("daily_total_$dateStr", -1)
                     val p = prefs.getInt("daily_patients_$dateStr", -1)
                     if (t >= 0 && selectedMod == "ALL") {
-                        pastTotals.add(t)
                         val metricVal = if (selectedMetric == "PATIENTS" && p >= 0) p else t
+                        pastTotals.add(metricVal)
                         if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), metricVal, false))
                     }
                     if (p >= 0 && selectedMod == "ALL") pastPatients.add(p)
@@ -636,12 +636,12 @@ object ProTools {
             val periodLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
             val modLabel = modFilterDefs.firstOrNull { it.first == selectedMod }?.second ?: "الكل"
             val periodSum = pastTotals.sum()
-            val avgTotal = if (pastTotals.isNotEmpty()) (periodSum.toFloat() / pastTotals.size) else todayTotal.toFloat()
+            val avgTotal = if (pastTotals.isNotEmpty()) (periodSum.toFloat() / pastTotals.size) else todayMetricVal.toFloat()
             val avgPatients = if (pastPatients.isNotEmpty()) (pastPatients.sum().toFloat() / pastPatients.size) else todayPatients.toFloat()
-            val maxDay = pastTotals.maxOrNull() ?: todayTotal
-            val minDay = pastTotals.minOrNull() ?: todayTotal
+            val maxDay = pastTotals.maxOrNull() ?: todayMetricVal
+            val minDay = pastTotals.minOrNull() ?: todayMetricVal
             val diffPct = if (avgTotal > 0f && pastTotals.isNotEmpty()) {
-                (((todayTotal - avgTotal) / avgTotal) * 100f).toInt()
+                (((todayMetricVal - avgTotal) / avgTotal) * 100f).toInt()
             } else 0
 
             val hourNow = todayCal.get(java.util.Calendar.HOUR_OF_DAY)
@@ -652,7 +652,7 @@ object ProTools {
             val projectedShift = if (inShift) {
                 val elapsed = if (hourNow >= startH) (hourNow - startH) else (24 - startH + hourNow)
                 val safeElapsed = elapsed.coerceIn(1, shiftDuration.coerceAtLeast(1))
-                ((todayTotal.toFloat() / safeElapsed) * shiftDuration).toInt().coerceAtLeast(todayTotal)
+                ((todayMetricVal.toFloat() / safeElapsed) * shiftDuration).toInt().coerceAtLeast(todayMetricVal)
             } else {
                 todayTotal
             }
@@ -1026,20 +1026,32 @@ object ProTools {
 
                 fetchJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
                     try {
-                        datesToFetch.forEachIndexed { idx, dStr ->
-                            fetchStatusTv.text = "جارِ جلب بيانات يوم ${idx + 1} من ${datesToFetch.size} ($dStr)..."
-                            val cases = repo.fetchCases(status = selectedStatus, dateStr = dStr)
-                            liveCasesByDate[dStr] = cases
-                            val dScans = cases
-                            val dPatients = dScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
-                            prefs.edit()
-                                .putInt("daily_total_$dStr", dScans.size)
-                                .putInt("daily_patients_$dStr", dPatients)
-                                .apply()
-                            fetchProgress.progress = (((idx + 1) * 100) / datesToFetch.size)
+                        val editor = prefs.edit()
+                        var completed = 0
+                        val totalDays = datesToFetch.size
+                        for (batch in datesToFetch.chunked(5)) {
+                            fetchStatusTv.text = "جارِ جلب البيانات بالتوازي ($completed من $totalDays يوم)..."
+                            val batchResults = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                kotlinx.coroutines.coroutineScope {
+                                    batch.map { dStr ->
+                                        kotlinx.coroutines.async {
+                                            dStr to repo.fetchCases(status = selectedStatus, dateStr = dStr)
+                                        }
+                                    }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
+                                }
+                            }
+                            batchResults.forEach { (dStr, cases) ->
+                                liveCasesByDate[dStr] = cases
+                                val dPatients = cases.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
+                                editor.putInt("daily_total_$dStr", cases.size)
+                                editor.putInt("daily_patients_$dStr", dPatients)
+                            }
+                            editor.apply()
+                            completed += batch.size
+                            fetchProgress.progress = (completed * 100) / totalDays
                             renderAll()
                         }
-                        fetchStatusTv.text = "تم حساب ${datesToFetch.size} يوم مباشرةً من سيستم النفيس ✅"
+                        fetchStatusTv.text = "تم حساب $totalDays يوم مباشرةً من سيستم النفيس بسرعة عالية ✅"
                         fetchStatusTv.setTextColor(Color.parseColor("#34D399"))
                     } catch (_: SessionExpiredException) {
                         fetchStatusTv.text = "انتهت جلسة النفيس — سجّل الدخول أولاً"
