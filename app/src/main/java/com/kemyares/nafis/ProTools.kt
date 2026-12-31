@@ -1037,11 +1037,15 @@ object ProTools {
         }
         box.addView(modCard)
 
-        // قسم أكثر أيام الأسبوع زحمة (من سجل البونص المحفوظ)
+        // قسم أكثر أيام الأسبوع زحمة (من السيستم مباشرةً أو السجل المحفوظ)
         box.addView(TextView(ctx).apply {
-            text = "🔥 أكثر أيام الأسبوع زحمة (من السجل المحفوظ)"
+            text = if (liveCasesByDate.isNotEmpty()) {
+                "🔥 إجمالي ومتوسط أيام الأسبوع (مباشرةً من السيستم)"
+            } else {
+                "🔥 أكثر أيام الأسبوع زحمة (اضغط حساب مباشر أعلاه للتحديث من السيستم)"
+            }
             setTextColor(Color.parseColor("#F0F6FC"))
-            textSize = 13f
+            textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(ctx, 8))
         })
@@ -1049,22 +1053,43 @@ object ProTools {
         val dayTotals = IntArray(8)
         val dayCounts = IntArray(8)
         val sdf = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
-        val rawHistory = prefs.getString("bonus_history_json", "{}").orEmpty()
-        try {
-            val obj = JSONObject(rawHistory)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val dateKey = keys.next()
-                val item = obj.optJSONObject(dateKey) ?: continue
-                val summary = item.optString("summary", "")
-                val totalDayCases = Regex("""(\d+)""").findAll(summary).sumOf { it.value.toIntOrNull() ?: 0 }
-                val date = sdf.parse(dateKey) ?: continue
+        val allCachedDates = mutableSetOf<String>()
+        allCachedDates.addAll(liveCasesByDate.keys)
+        prefs.all.keys.forEach { k ->
+            if (k.startsWith("daily_total_")) allCachedDates.add(k.removePrefix("daily_total_"))
+        }
+        if (allCachedDates.isNotEmpty()) {
+            allCachedDates.forEach { dateKey ->
+                val dayCases = liveCasesByDate[dateKey]
+                val totalDayCases = if (dayCases != null) {
+                    dayCases.count { !it.isContrastAmpoule && matchesMod(it, selectedMod) }
+                } else {
+                    prefs.getInt("daily_total_$dateKey", 0)
+                }
+                val date = sdf.parse(dateKey) ?: return@forEach
                 val cal = Calendar.getInstance().apply { time = date }
                 val dow = cal.get(Calendar.DAY_OF_WEEK)
                 dayTotals[dow] += totalDayCases
                 dayCounts[dow] += 1
             }
-        } catch (_: Exception) {
+        } else {
+            val rawHistory = prefs.getString("bonus_history_json", "{}").orEmpty()
+            try {
+                val obj = JSONObject(rawHistory)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val dateKey = keys.next()
+                    val item = obj.optJSONObject(dateKey) ?: continue
+                    val summary = item.optString("summary", "")
+                    val totalDayCases = Regex("""(\d+)""").findAll(summary).sumOf { it.value.toIntOrNull() ?: 0 }
+                    val date = sdf.parse(dateKey) ?: continue
+                    val cal = Calendar.getInstance().apply { time = date }
+                    val dow = cal.get(Calendar.DAY_OF_WEEK)
+                    dayTotals[dow] += totalDayCases
+                    dayCounts[dow] += 1
+                }
+            } catch (_: Exception) {
+            }
         }
 
         val dayNames = listOf(
@@ -1131,6 +1156,9 @@ object ProTools {
         }
         box.addView(peakCard)
 
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.isDraggable = false
         dialog.show()
     }
 }
