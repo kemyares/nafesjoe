@@ -478,7 +478,7 @@ object ProTools {
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = roundedBg(ctx, "#7C3AED", 9f, null, 0)
+            background = roundedBg(ctx, "#7C3AED", 9f, null)
             setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(ctx, 8)
@@ -728,7 +728,7 @@ object ProTools {
                     else -> "#1F6FEB"
                 }
                 col.addView(View(ctx).apply {
-                    background = roundedBg(ctx, barColor, 5f, null, 0)
+                    background = roundedBg(ctx, barColor, 5f, null)
                     layoutParams = LinearLayout.LayoutParams(dp(ctx, 18), barH).apply {
                         topMargin = dp(ctx, 3); bottomMargin = dp(ctx, 4)
                     }
@@ -951,7 +951,7 @@ object ProTools {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = roundedBg(ctx, "#1F6FEB", 9f, null, 0)
+            background = roundedBg(ctx, "#1F6FEB", 9f, null)
             setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 6) }
             setOnClickListener {
@@ -966,7 +966,7 @@ object ProTools {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = roundedBg(ctx, "#10B981", 9f, null, 0)
+            background = roundedBg(ctx, "#10B981", 9f, null)
             setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
