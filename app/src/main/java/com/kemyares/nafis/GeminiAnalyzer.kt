@@ -386,16 +386,19 @@ object GeminiAnalyzer {
                                     .optJSONArray("choices")
                                     ?.optJSONObject(0)
                                     ?.optJSONObject("message")
-                                val rawContent = if (msg != null && !msg.isNull("content")) {
-                                    msg.optString("content", "")
-                                } else {
-                                    ""
+                                fun readNonNull(field: String): String {
+                                    if (msg == null || msg.isNull(field)) return ""
+                                    val v = msg.optString(field, "").trim()
+                                    return if (v.equals("null", ignoreCase = true)) "" else v
                                 }
+                                val rawContent = readNonNull("content")
+                                    .ifBlank { readNonNull("reasoning") }
+                                    .ifBlank { readNonNull("reasoning_content") }
                                 val text = rawContent
                                     .replace("**", "")
                                     .replace("###", "")
                                     .trim()
-                                if (text.isNotEmpty() && !text.equals("null", ignoreCase = true)) {
+                                if (text.isNotEmpty()) {
                                     return text
                                 }
                                 lastError = "$backupProvider ($model): رد فارغ، جاري تجربة موديل آخر"
