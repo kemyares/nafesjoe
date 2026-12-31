@@ -492,7 +492,9 @@ object ProTools {
         featureBars: List<Triple<String, Int, String>>,
         trendPoints: List<Triple<String, Int, Boolean>>,
         groupedExams: List<Map.Entry<String, Int>>,
-        totalForExams: Int
+        totalForExams: Int,
+        allMetricSeries: List<Triple<String, String, List<Triple<String, Int, Boolean>>>> = emptyList(),
+        weekdayPoints: List<Pair<String, Int>> = emptyList()
     ) {
         try {
             val pdf = android.graphics.pdf.PdfDocument()
@@ -768,7 +770,162 @@ object ProTools {
             drawFooter(canvas, pageNum)
             pdf.finishPage(page)
 
-            // ===== الصفحة 2+: جدول تفصيل كل الفحوصات المضافة =====
+            // ===== الصفحة 2: مخططات جميع الخيارات (4 مقاييس) + أكثر أيام الأسبوع زحمة =====
+            if (allMetricSeries.isNotEmpty() || weekdayPoints.isNotEmpty()) {
+                pageNum++
+                page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                canvas = page.canvas
+                canvas.drawRect(0f, 0f, pageW.toFloat(), 58f, headerP)
+                canvas.drawRect(0f, 54f, pageW.toFloat(), 58f, accentP)
+                canvas.drawText("مخططات جميع الخيارات وأيام الأسبوع الأكثر زحمة", pageW - 26f, 36f, Paint(titleP).apply { textSize = 15.5f })
+
+                if (allMetricSeries.isNotEmpty()) {
+                    val gridTop = 78f
+                    val gridGapX = 14f
+                    val gridGapY = 14f
+                    val cellW = (pageW - 52f - gridGapX) / 2f
+                    val cellH = 178f
+                    allMetricSeries.take(4).forEachIndexed { idx, (mLabel, mColor, mPts) ->
+                        val col = idx % 2
+                        val row = idx / 2
+                        val left = 26f + col * (cellW + gridGapX)
+                        val top = gridTop + row * (cellH + gridGapY)
+                        val cellRect = RectF(left, top, left + cellW, top + cellH)
+                        canvas.drawRoundRect(cellRect, 10f, 10f, kpiCardBg)
+                        canvas.drawRoundRect(cellRect, 10f, 10f, kpiStroke)
+                        val accentBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(mColor) }
+                        canvas.drawRoundRect(RectF(left, top, left + cellW, top + 5f), 4f, 4f, accentBar)
+
+                        val totalM = mPts.sumOf { it.second }
+                        val avgM = if (mPts.isNotEmpty()) totalM.toFloat() / mPts.size else 0f
+                        canvas.drawText(
+                            mLabel,
+                            left + cellW - 10f,
+                            top + 24f,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.parseColor("#0F172A")
+                                textSize = 11f
+                                typeface = Typeface.DEFAULT_BOLD
+                                textAlign = Paint.Align.RIGHT
+                            }
+                        )
+                        canvas.drawText(
+                            "الإجمالي: $totalM  |  المتوسط: ${String.format(Locale.ENGLISH, "%.1f", avgM)}",
+                            left + 10f,
+                            top + 24f,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.parseColor(mColor)
+                                textSize = 9f
+                                typeface = Typeface.DEFAULT_BOLD
+                                textAlign = Paint.Align.LEFT
+                            }
+                        )
+
+                        val cLeft = left + 10f
+                        val cRight = left + cellW - 10f
+                        val cBottom = top + cellH - 24f
+                        val cMaxH = 104f
+                        val ptsShow = mPts.takeLast(14)
+                        val maxV = ptsShow.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+                        val sW = (cRight - cLeft) / ptsShow.size.coerceAtLeast(1)
+                        val bW = (sW * 0.62f).coerceIn(5f, 16f)
+                        for (g in 0..2) {
+                            val gy = cBottom - (cMaxH * g / 2f)
+                            canvas.drawLine(cLeft, gy, cRight, gy, gridP)
+                        }
+                        ptsShow.forEachIndexed { pi, (pl, pv, isTd) ->
+                            val cx = cLeft + sW * pi + sW / 2f
+                            val bh = ((pv.toFloat() / maxV.toFloat()) * cMaxH).coerceAtLeast(if (pv > 0) 4f else 1.5f)
+                            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.parseColor(if (isTd) "#10B981" else mColor)
+                            }
+                            canvas.drawRoundRect(RectF(cx - bW / 2f, cBottom - bh, cx + bW / 2f, cBottom), 3f, 3f, bp)
+                            if (ptsShow.size <= 10 || pi % 2 == 0 || isTd) {
+                                canvas.drawText(
+                                    "$pv",
+                                    cx,
+                                    cBottom - bh - 3f,
+                                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                        color = Color.parseColor("#0F172A")
+                                        textSize = 7.2f
+                                        typeface = Typeface.DEFAULT_BOLD
+                                        textAlign = Paint.Align.CENTER
+                                    }
+                                )
+                                canvas.drawText(
+                                    pl,
+                                    cx,
+                                    cBottom + 12f,
+                                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                        color = Color.parseColor("#64748B")
+                                        textSize = 6.8f
+                                        textAlign = Paint.Align.CENTER
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // رسم أكثر أيام الأسبوع زحمة (Horizontal Bar Chart)
+                if (weekdayPoints.isNotEmpty()) {
+                    val wdTop = if (allMetricSeries.isNotEmpty()) 468f else 90f
+                    canvas.drawText(
+                        "🔥 أكثر أيام الأسبوع زحمة ($metricLabel — $periodLabel)",
+                        pageW - 26f,
+                        wdTop,
+                        secTitleP
+                    )
+                    val wdBox = RectF(26f, wdTop + 12f, pageW - 26f, wdTop + 264f)
+                    canvas.drawRoundRect(wdBox, 10f, 10f, kpiCardBg)
+                    canvas.drawRoundRect(wdBox, 10f, 10f, kpiStroke)
+
+                    val maxWd = weekdayPoints.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+                    val trackLeft = 92f
+                    val trackRight = pageW - 104f
+                    val trackW = (trackRight - trackLeft).coerceAtLeast(80f)
+                    var wy = wdTop + 44f
+                    weekdayPoints.forEach { (dayName, avgVal) ->
+                        val isPeak = avgVal == maxWd && avgVal > 0
+                        val barColor = if (isPeak) "#F59E0B" else "#2563EB"
+                        canvas.drawText(
+                            if (isPeak) "⭐ $dayName" else dayName,
+                            pageW - 38f,
+                            wy + 4f,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.parseColor(if (isPeak) "#B45309" else "#0F172A")
+                                textSize = 11f
+                                typeface = Typeface.DEFAULT_BOLD
+                                textAlign = Paint.Align.RIGHT
+                            }
+                        )
+                        val trackP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
+                        canvas.drawRoundRect(RectF(trackLeft, wy - 7f, trackRight, wy + 7f), 5f, 5f, trackP)
+                        val fillW = ((avgVal.toFloat() / maxWd.toFloat()) * trackW).coerceAtLeast(if (avgVal > 0) 6f else 0f)
+                        if (fillW > 0f) {
+                            val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(barColor) }
+                            canvas.drawRoundRect(RectF(trackRight - fillW, wy - 7f, trackRight, wy + 7f), 5f, 5f, fillP)
+                        }
+                        canvas.drawText(
+                            "$avgVal / يوم",
+                            38f,
+                            wy + 4f,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.parseColor(barColor)
+                                textSize = 10f
+                                typeface = Typeface.DEFAULT_BOLD
+                                textAlign = Paint.Align.LEFT
+                            }
+                        )
+                        wy += 32f
+                    }
+                }
+
+                drawFooter(canvas, pageNum)
+                pdf.finishPage(page)
+            }
+
+            // ===== الصفحة 3+: جدول تفصيل كل الفحوصات المضافة =====
             if (groupedExams.isNotEmpty()) {
                 pageNum++
                 page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
@@ -1024,12 +1181,19 @@ object ProTools {
             }
 
             val trendPoints = mutableListOf<Triple<String, Int, Boolean>>() // (label, count, isToday)
+            val seriesAll = mutableListOf<Triple<String, Int, Boolean>>()
+            val seriesNoAmp = mutableListOf<Triple<String, Int, Boolean>>()
+            val seriesContrast = mutableListOf<Triple<String, Int, Boolean>>()
+            val seriesPatients = mutableListOf<Triple<String, Int, Boolean>>()
+            val wdTotals = IntArray(8)
+            val wdCounts = IntArray(8)
             val pastTotals = mutableListOf<Int>()
             val pastPatients = mutableListOf<Int>()
             val daysToChart = selectedDays.coerceAtMost(30)
             for (i in selectedDays downTo 1) {
                 val c = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -i) }
                 val dateStr = fmt.format(c.time)
+                val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
                 val dayList = liveCasesByDate[dateStr]
                 if (dayList != null) {
                     val dayScans = dayList.filter { matchesMod(it, selectedMod) }
@@ -1045,19 +1209,64 @@ object ProTools {
                     }
                     pastTotals.add(metricVal)
                     pastPatients.add(p)
-                    if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), metricVal, false))
+                    wdTotals[dow] += metricVal
+                    wdCounts[dow] += 1
+                    if (i <= daysToChart) {
+                        val sLbl = shortFmt.format(c.time)
+                        trendPoints.add(Triple(sLbl, metricVal, false))
+                        seriesAll.add(Triple(sLbl, tAll, false))
+                        seriesNoAmp.add(Triple(sLbl, tNoAmp, false))
+                        seriesContrast.add(Triple(sLbl, tContrastAll, false))
+                        seriesPatients.add(Triple(sLbl, p, false))
+                    }
                 } else {
                     val t = prefs.getInt("daily_total_$dateStr", -1)
                     val p = prefs.getInt("daily_patients_$dateStr", -1)
                     if (t >= 0 && selectedMod == "ALL") {
                         val metricVal = if (selectedMetric == "PATIENTS" && p >= 0) p else t
                         pastTotals.add(metricVal)
-                        if (i <= daysToChart) trendPoints.add(Triple(shortFmt.format(c.time), metricVal, false))
+                        wdTotals[dow] += metricVal
+                        wdCounts[dow] += 1
+                        if (i <= daysToChart) {
+                            val sLbl = shortFmt.format(c.time)
+                            trendPoints.add(Triple(sLbl, metricVal, false))
+                            seriesAll.add(Triple(sLbl, t, false))
+                            seriesNoAmp.add(Triple(sLbl, t, false))
+                            seriesContrast.add(Triple(sLbl, 0, false))
+                            seriesPatients.add(Triple(sLbl, if (p >= 0) p else 0, false))
+                        }
                     }
                     if (p >= 0 && selectedMod == "ALL") pastPatients.add(p)
                 }
             }
+            val todayDow = todayCal.get(java.util.Calendar.DAY_OF_WEEK)
+            wdTotals[todayDow] += todayMetricVal
+            wdCounts[todayDow] += 1
             trendPoints.add(Triple("اليوم", todayMetricVal, true))
+            seriesAll.add(Triple("اليوم", todayTotal, true))
+            seriesNoAmp.add(Triple("اليوم", todayScansNoAmp.size, true))
+            seriesContrast.add(Triple("اليوم", contrastCount + ampouleCount, true))
+            seriesPatients.add(Triple("اليوم", todayPatients, true))
+
+            val allMetricSeries = listOf(
+                Triple("فحوصات + أمبولات", "#2563EB", seriesAll),
+                Triple("بدون أمبولات", "#10B981", seriesNoAmp),
+                Triple("صبغة + أمبولات", "#F59E0B", seriesContrast),
+                Triple("عدد المرضى", "#8B5CF6", seriesPatients)
+            )
+            val wdNames = listOf(
+                Calendar.SATURDAY to "السبت",
+                Calendar.SUNDAY to "الأحد",
+                Calendar.MONDAY to "الاثنين",
+                Calendar.TUESDAY to "الثلاثاء",
+                Calendar.WEDNESDAY to "الأربعاء",
+                Calendar.THURSDAY to "الخميس",
+                Calendar.FRIDAY to "الجمعة"
+            )
+            val weekdayPoints = wdNames.map { (dow, name) ->
+                val avg = if (wdCounts[dow] > 0) wdTotals[dow] / wdCounts[dow] else 0
+                name to avg
+            }
 
             val periodLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
             val modLabel = modFilterDefs.firstOrNull { it.first == selectedMod }?.second ?: "الكل"
@@ -1395,6 +1604,72 @@ object ProTools {
 
             val statusLabelPdf = statusDefs.firstOrNull { it.first == selectedStatus }?.second ?: "كل الحالات"
             val metricLabelPdf = metricDefs.firstOrNull { it.first == selectedMetric }?.second ?: "فحوصات + أمبولات"
+
+            // كارد أكثر أيام الأسبوع زحمة (تفاعلي مباشرةً مع المدة، الجهاز، الحالة، والمقياس)
+            val livePeakTitle = TextView(ctx).apply {
+                text = "🔥 أكثر أيام الأسبوع زحمة ($metricLabelPdf — $periodLabel)"
+                setTextColor(Color.parseColor("#F0F6FC"))
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(ctx, 12), 0, dp(ctx, 6))
+            }
+            dynamicContainer.addView(livePeakTitle)
+
+            val livePeakCard = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
+                setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(ctx, 10)
+                }
+            }
+            val maxLiveWd = weekdayPoints.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+            if (weekdayPoints.all { it.second == 0 }) {
+                livePeakCard.addView(TextView(ctx).apply {
+                    text = "لا توجد بيانات كافية للفترة المختارة — اضغط «حساب مباشر» بالأعلى."
+                    setTextColor(Color.parseColor("#8B949E"))
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(ctx, 8), dp(ctx, 10), dp(ctx, 8), dp(ctx, 10))
+                })
+            } else {
+                for ((dName, avgVal) in weekdayPoints) {
+                    val isPeak = avgVal == maxLiveWd && avgVal > 0
+                    val barColor = if (isPeak) "#F59E0B" else "#2563EB"
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(ctx, 4), 0, dp(ctx, 4))
+                    }
+                    row.addView(TextView(ctx).apply {
+                        text = if (isPeak) "⭐ $dName" else dName
+                        setTextColor(Color.parseColor(if (isPeak) "#FBBF24" else "#E6EDF3"))
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        layoutParams = LinearLayout.LayoutParams(dp(ctx, 74), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    })
+                    row.addView(ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = maxLiveWd
+                        progress = avgVal
+                        progressTintList = ColorStateList.valueOf(Color.parseColor(barColor))
+                        progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B333E"))
+                        layoutParams = LinearLayout.LayoutParams(0, dp(ctx, 8), 1f).apply {
+                            marginEnd = dp(ctx, 8)
+                        }
+                    })
+                    row.addView(TextView(ctx).apply {
+                        text = "$avgVal / يوم"
+                        setTextColor(Color.parseColor(barColor))
+                        textSize = 11.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.END
+                        layoutParams = LinearLayout.LayoutParams(dp(ctx, 56), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    })
+                    livePeakCard.addView(row)
+                }
+            }
+            dynamicContainer.addView(livePeakCard)
+
             val pdfKpis = listOf(
                 Triple("إجمالي الفحوصات", "$periodTotalExams", "#0284C7"),
                 Triple("عدد المرضى", "$periodTotalPatients", "#059669"),
@@ -1426,7 +1701,9 @@ object ProTools {
                     featureBars = pdfFeatures,
                     trendPoints = trendPoints,
                     groupedExams = pdfExams,
-                    totalForExams = pdfExamsTotal
+                    totalForExams = pdfExamsTotal,
+                    allMetricSeries = allMetricSeries,
+                    weekdayPoints = weekdayPoints
                 )
             }
         }
