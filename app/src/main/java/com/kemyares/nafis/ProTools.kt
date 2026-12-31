@@ -414,6 +414,16 @@ object ProTools {
         }
     }
 
+    private fun fmtPct(count: Int, total: Int): String {
+        if (total <= 0 || count <= 0) return "0%"
+        val pct = (count * 100.0) / total
+        return if (pct >= 10.0 && pct % 1.0 == 0.0) {
+            "${pct.toInt()}%"
+        } else {
+            String.format(Locale.ENGLISH, "%.1f%%", pct)
+        }
+    }
+
     private class DonutChartView(
         ctx: Context,
         private val slices: List<Triple<String, Int, String>>,
@@ -648,7 +658,7 @@ object ProTools {
 
             var ly = 262f
             modalitySlices.forEach { (lbl, cnt, hex) ->
-                val pct = (cnt * 100) / modTotal
+                val pctF = (cnt * 100f) / modTotal
                 val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(hex) }
                 canvas.drawRoundRect(RectF(pageW - 52f, ly - 9f, pageW - 40f, ly + 3f), 3f, 3f, dotP)
                 val lP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -664,11 +674,11 @@ object ProTools {
                     textAlign = Paint.Align.LEFT
                 }
                 canvas.drawText(lbl, pageW - 60f, ly + 1f, lP)
-                canvas.drawText("$cnt ($pct%)", 215f, ly + 1f, vP)
+                canvas.drawText("$cnt (${fmtPct(cnt, modTotal)})", 215f, ly + 1f, vP)
                 // شريط صغير
                 val barBgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
                 canvas.drawRoundRect(RectF(275f, ly - 5f, 415f, ly + 2f), 3f, 3f, barBgP)
-                val fillW = (140f * pct / 100f).coerceAtLeast(if (cnt > 0) 4f else 0f)
+                val fillW = (140f * pctF / 100f).coerceAtLeast(if (cnt > 0) 4f else 0f)
                 if (fillW > 0f) {
                     canvas.drawRoundRect(RectF(275f, ly - 5f, 275f + fillW, ly + 2f), 3f, 3f, dotP)
                 }
@@ -796,9 +806,8 @@ object ProTools {
                     if (idx % 2 == 0) {
                         canvas.drawRoundRect(RectF(26f, y - 14f, pageW - 26f, y + 8f), 4f, 4f, rowBgEven)
                     }
-                    val pct = (entry.value * 100) / safeTotal
                     canvas.drawText(entry.key.take(56), pageW - 34f, y, rowText)
-                    canvas.drawText("${entry.value}  ($pct%)", 34f, y, rowNum)
+                    canvas.drawText("${entry.value}  (${fmtPct(entry.value, safeTotal)})", 34f, y, rowNum)
                     y += 22f
                 }
                 drawFooter(canvas, pageNum)
@@ -1203,7 +1212,6 @@ object ProTools {
                     setPadding(0, 0, 0, dp(ctx, 8))
                 })
                 groupedExams.take(40).forEach { (examName, count) ->
-                    val pct = (count * 100) / totalExamCount
                     val rowHeader = LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -1218,7 +1226,7 @@ object ProTools {
                         }
                     })
                     rowHeader.addView(TextView(ctx).apply {
-                        text = "$count ($pct%)"
+                        text = "$count (${fmtPct(count, totalExamCount)})"
                         setTextColor(Color.parseColor("#38BDF8"))
                         textSize = 11.5f
                         typeface = Typeface.DEFAULT_BOLD
@@ -1350,7 +1358,6 @@ object ProTools {
             }
             val safeDonutTotal = donutSource.size.coerceAtLeast(1)
             modSlices.forEach { (lbl, cnt, hex) ->
-                val pct = (cnt * 100) / safeDonutTotal
                 val lr = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1371,7 +1378,7 @@ object ProTools {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 lr.addView(TextView(ctx).apply {
-                    text = "$cnt ($pct%)"
+                    text = "$cnt (${fmtPct(cnt, safeDonutTotal)})"
                     setTextColor(Color.parseColor(hex))
                     textSize = 11f
                     typeface = Typeface.DEFAULT_BOLD
@@ -1727,7 +1734,7 @@ object ProTools {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             header.addView(TextView(ctx).apply {
-                text = "$count فحص ($pct%)"
+                text = "$count فحص (${fmtPct(count, total)})"
                 setTextColor(Color.parseColor(colorHex))
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
