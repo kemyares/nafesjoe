@@ -35,6 +35,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -410,6 +411,414 @@ object ProTools {
         }
     }
 
+    private class DonutChartView(
+        ctx: Context,
+        private val slices: List<Triple<String, Int, String>>,
+        private val centerTop: String,
+        private val centerBottom: String
+    ) : View(ctx) {
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+        }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.parseColor("#2B333E")
+        }
+        private val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F0F6FC")
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        private val botPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8B949E")
+            textAlign = Paint.Align.CENTER
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val size = minOf(width, height).toFloat()
+            if (size <= 0f) return
+            val stroke = size * 0.16f
+            arcPaint.strokeWidth = stroke
+            bgPaint.strokeWidth = stroke
+            val pad = stroke / 2f + 4f
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = (size / 2f) - pad
+            val rect = RectF(cx - r, cy - r, cx + r, cy + r)
+
+            val total = slices.sumOf { it.second }
+            if (total <= 0) {
+                canvas.drawArc(rect, 0f, 360f, false, bgPaint)
+            } else {
+                var startAngle = -90f
+                for ((_, value, hex) in slices) {
+                    if (value <= 0) continue
+                    val sweep = (value.toFloat() / total.toFloat()) * 360f
+                    arcPaint.color = Color.parseColor(hex)
+                    canvas.drawArc(rect, startAngle, sweep.coerceAtLeast(1.5f), false, arcPaint)
+                    startAngle += sweep
+                }
+            }
+            topPaint.textSize = size * 0.18f
+            botPaint.textSize = size * 0.095f
+            canvas.drawText(centerTop, cx, cy + size * 0.02f, topPaint)
+            canvas.drawText(centerBottom, cx, cy + size * 0.16f, botPaint)
+        }
+    }
+
+    private fun shareAnalyticsAsPdf(
+        ctx: Context,
+        periodLabel: String,
+        statusLabel: String,
+        modLabel: String,
+        metricLabel: String,
+        kpiItems: List<Triple<String, String, String>>,
+        modalitySlices: List<Triple<String, Int, String>>,
+        featureBars: List<Triple<String, Int, String>>,
+        trendPoints: List<Triple<String, Int, Boolean>>,
+        groupedExams: List<Map.Entry<String, Int>>,
+        totalForExams: Int
+    ) {
+        try {
+            val pdf = android.graphics.pdf.PdfDocument()
+            val pageW = 595
+            val pageH = 842
+            val year = Calendar.getInstance().get(Calendar.YEAR)
+            val nowStr = SimpleDateFormat("dd-MM-yyyy  HH:mm", Locale.ENGLISH).format(Date())
+
+            fun drawFooter(canvas: Canvas, pageNum: Int) {
+                val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#CBD5E1")
+                    strokeWidth = 0.8f
+                }
+                canvas.drawLine(28f, pageH - 42f, pageW - 28f, pageH - 42f, lineP)
+                val footP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#475569")
+                    textSize = 9.5f
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(
+                    "© $year Nafis Monitor • Kemyares — جميع الحقوق محفوظة  |  صفحة $pageNum",
+                    pageW / 2f,
+                    pageH - 22f,
+                    footP
+                )
+            }
+
+            // ===== الصفحة 1: الغلاف + KPI + الرسوم البيانية =====
+            var pageNum = 1
+            var page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+            var canvas = page.canvas
+
+            // خلفية رأس احترافية
+            val headerP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") }
+            canvas.drawRect(0f, 0f, pageW.toFloat(), 110f, headerP)
+            val accentP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") }
+            canvas.drawRect(0f, 104f, pageW.toFloat(), 110f, accentP)
+
+            // شعار التطبيق
+            val logoBox = RectF(26f, 22f, 88f, 84f)
+            try {
+                val d = ctx.applicationInfo.loadIcon(ctx.packageManager)
+                val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+                val bc = Canvas(bmp)
+                d.setBounds(0, 0, 128, 128)
+                d.draw(bc)
+                val bgLogo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                canvas.drawRoundRect(RectF(logoBox.left - 3f, logoBox.top - 3f, logoBox.right + 3f, logoBox.bottom + 3f), 14f, 14f, bgLogo)
+                canvas.drawBitmap(bmp, null, logoBox, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                bmp.recycle()
+            } catch (_: Exception) {
+                val fallbackBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1F6FEB") }
+                canvas.drawRoundRect(logoBox, 12f, 12f, fallbackBg)
+                val nmP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 24f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("NM", logoBox.centerX(), logoBox.centerY() + 8f, nmP)
+            }
+
+            val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 22f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+            val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#94A3B8")
+                textSize = 11.5f
+                textAlign = Paint.Align.RIGHT
+            }
+            val metaP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#34D399")
+                textSize = 10.5f
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText("Nafis Monitor — تقرير التحليلات المتقدم", pageW - 26f, 40f, titleP)
+            canvas.drawText("المدة: $periodLabel  |  الحالة: $statusLabel  |  الجهاز: $modLabel", pageW - 26f, 64f, subP)
+            canvas.drawText("المقياس: $metricLabel  •  تاريخ التقرير: $nowStr", pageW - 26f, 84f, metaP)
+
+            // بطاقات KPI (4 بطاقات ملوّنة)
+            val cardTop = 128f
+            val cardGap = 10f
+            val cardW = (pageW - 52f - cardGap * 3f) / 4f
+            val cardH = 66f
+            val kpiCardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F8FAFC") }
+            val kpiStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E2E8F0")
+                style = Paint.Style.STROKE
+                strokeWidth = 1f
+            }
+            kpiItems.take(4).forEachIndexed { idx, (kTitle, kVal, kColor) ->
+                val left = 26f + idx * (cardW + cardGap)
+                val rect = RectF(left, cardTop, left + cardW, cardTop + cardH)
+                canvas.drawRoundRect(rect, 9f, 9f, kpiCardBg)
+                canvas.drawRoundRect(rect, 9f, 9f, kpiStroke)
+                val stripeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(kColor) }
+                canvas.drawRoundRect(RectF(left, cardTop, left + cardW, cardTop + 5f), 4f, 4f, stripeP)
+                val ktP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#475569")
+                    textSize = 9.5f
+                    textAlign = Paint.Align.CENTER
+                }
+                val kvP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(kColor)
+                    textSize = 18f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(kTitle, rect.centerX(), cardTop + 26f, ktP)
+                canvas.drawText(kVal, rect.centerX(), cardTop + 52f, kvP)
+            }
+
+            // رسم دائري لتوزيع الأجهزة (Donut Chart)
+            val secTitleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0F172A")
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText("توزيع الأجهزة والفحوصات (Donut Chart)", pageW - 26f, 224f, secTitleP)
+            val boxRect1 = RectF(26f, 234f, pageW - 26f, 396f)
+            canvas.drawRoundRect(boxRect1, 10f, 10f, kpiCardBg)
+            canvas.drawRoundRect(boxRect1, 10f, 10f, kpiStroke)
+
+            val modTotal = modalitySlices.sumOf { it.second }.coerceAtLeast(1)
+            val donutCx = 122f
+            val donutCy = 315f
+            val donutR = 54f
+            val donutRect = RectF(donutCx - donutR, donutCy - donutR, donutCx + donutR, donutCy + donutR)
+            val arcP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 22f
+            }
+            if (modalitySlices.all { it.second == 0 }) {
+                arcP.color = Color.parseColor("#E2E8F0")
+                canvas.drawArc(donutRect, 0f, 360f, false, arcP)
+            } else {
+                var start = -90f
+                modalitySlices.forEach { (_, cnt, hex) ->
+                    if (cnt <= 0) return@forEach
+                    val sweep = (cnt.toFloat() / modTotal.toFloat()) * 360f
+                    arcP.color = Color.parseColor(hex)
+                    canvas.drawArc(donutRect, start, sweep, false, arcP)
+                    start += sweep
+                }
+            }
+            val centerNumP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0F172A")
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+            val centerLblP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#64748B")
+                textSize = 9.5f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("${modalitySlices.sumOf { it.second }}", donutCx, donutCy + 2f, centerNumP)
+            canvas.drawText("إجمالي", donutCx, donutCy + 16f, centerLblP)
+
+            var ly = 262f
+            modalitySlices.forEach { (lbl, cnt, hex) ->
+                val pct = (cnt * 100) / modTotal
+                val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(hex) }
+                canvas.drawRoundRect(RectF(pageW - 52f, ly - 9f, pageW - 40f, ly + 3f), 3f, 3f, dotP)
+                val lP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#1E293B")
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.RIGHT
+                }
+                val vP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(hex)
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.LEFT
+                }
+                canvas.drawText(lbl, pageW - 60f, ly + 1f, lP)
+                canvas.drawText("$cnt ($pct%)", 215f, ly + 1f, vP)
+                // شريط صغير
+                val barBgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
+                canvas.drawRoundRect(RectF(275f, ly - 5f, 415f, ly + 2f), 3f, 3f, barBgP)
+                val fillW = (140f * pct / 100f).coerceAtLeast(if (cnt > 0) 4f else 0f)
+                if (fillW > 0f) {
+                    canvas.drawRoundRect(RectF(275f, ly - 5f, 275f + fillW, ly + 2f), 3f, 3f, dotP)
+                }
+                ly += 27f
+            }
+
+            // خصائص الحالات (صبغة / أمبول / طوارئ / 3D)
+            canvas.drawText("خصائص الفحوصات (صبغة • أمبول • طوارئ • 3D)", pageW - 26f, 424f, secTitleP)
+            val boxRect2 = RectF(26f, 434f, pageW - 26f, 526f)
+            canvas.drawRoundRect(boxRect2, 10f, 10f, kpiCardBg)
+            canvas.drawRoundRect(boxRect2, 10f, 10f, kpiStroke)
+            val fMax = (featureBars.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
+            val fW = (pageW - 84f) / featureBars.size.coerceAtLeast(1)
+            featureBars.forEachIndexed { idx, (lbl, cnt, hex) ->
+                val x = 42f + idx * fW
+                val fBarBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
+                val fBarP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(hex) }
+                val barAreaW = fW - 18f
+                val fillW = ((cnt.toFloat() / fMax.toFloat()) * barAreaW).coerceAtLeast(if (cnt > 0) 6f else 0f)
+                val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#334155")
+                    textSize = 10.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                val vp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(hex)
+                    textSize = 16f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("$cnt", x + barAreaW / 2f, 468f, vp)
+                canvas.drawRoundRect(RectF(x, 478f, x + barAreaW, 488f), 4f, 4f, fBarBg)
+                if (fillW > 0f) {
+                    canvas.drawRoundRect(RectF(x, 478f, x + fillW, 488f), 4f, 4f, fBarP)
+                }
+                canvas.drawText(lbl, x + barAreaW / 2f, 509f, lp)
+            }
+
+            // المخطط اليومي بالأعمدة (Daily Bar Chart)
+            canvas.drawText("المخطط اليومي ($metricLabel — $periodLabel)", pageW - 26f, 556f, secTitleP)
+            val boxRect3 = RectF(26f, 566f, pageW - 26f, 772f)
+            canvas.drawRoundRect(boxRect3, 10f, 10f, kpiCardBg)
+            canvas.drawRoundRect(boxRect3, 10f, 10f, kpiStroke)
+
+            val pts = trendPoints.takeLast(14)
+            val maxTrend = (pts.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
+            val chartLeft = 44f
+            val chartRight = pageW - 44f
+            val chartBottom = 738f
+            val chartMaxH = 128f
+            val slotW = (chartRight - chartLeft) / pts.size.coerceAtLeast(1)
+            val barW = (slotW * 0.56f).coerceIn(10f, 28f)
+            val gridP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E2E8F0")
+                strokeWidth = 0.8f
+            }
+            for (g in 0..3) {
+                val gy = chartBottom - (chartMaxH * g / 3f)
+                canvas.drawLine(chartLeft, gy, chartRight, gy, gridP)
+            }
+            pts.forEachIndexed { idx, (lbl, valNum, isToday) ->
+                val cx = chartLeft + slotW * idx + slotW / 2f
+                val bh = ((valNum.toFloat() / maxTrend.toFloat()) * chartMaxH).coerceAtLeast(if (valNum > 0) 6f else 2f)
+                val bColor = when {
+                    isToday -> "#10B981"
+                    valNum == maxTrend -> "#F59E0B"
+                    else -> "#2563EB"
+                }
+                val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(bColor) }
+                canvas.drawRoundRect(RectF(cx - barW / 2f, chartBottom - bh, cx + barW / 2f, chartBottom), 4f, 4f, bp)
+                val vp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#0F172A")
+                    textSize = 9.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                val dpP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#64748B")
+                    textSize = 8.5f
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("$valNum", cx, chartBottom - bh - 5f, vp)
+                canvas.drawText(lbl, cx, chartBottom + 16f, dpP)
+            }
+
+            drawFooter(canvas, pageNum)
+            pdf.finishPage(page)
+
+            // ===== الصفحة 2+: جدول تفصيل كل الفحوصات المضافة =====
+            if (groupedExams.isNotEmpty()) {
+                pageNum++
+                page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                canvas = page.canvas
+                canvas.drawRect(0f, 0f, pageW.toFloat(), 58f, headerP)
+                canvas.drawRect(0f, 54f, pageW.toFloat(), 58f, accentP)
+                canvas.drawText("تفصيل جميع الفحوصات المضافة (${groupedExams.size} نوع)", pageW - 26f, 36f, Paint(titleP).apply { textSize = 16f })
+
+                var y = 84f
+                val safeTotal = totalForExams.coerceAtLeast(1)
+                val rowBgEven = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
+                val rowText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#0F172A")
+                    textSize = 10.5f
+                    textAlign = Paint.Align.RIGHT
+                }
+                val rowNum = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#0284C7")
+                    textSize = 10.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.LEFT
+                }
+                groupedExams.forEachIndexed { idx, entry ->
+                    if (y > pageH - 64f) {
+                        drawFooter(canvas, pageNum)
+                        pdf.finishPage(page)
+                        pageNum++
+                        page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                        canvas = page.canvas
+                        canvas.drawRect(0f, 0f, pageW.toFloat(), 44f, headerP)
+                        canvas.drawRect(0f, 40f, pageW.toFloat(), 44f, accentP)
+                        canvas.drawText("تابع تفصيل الفحوصات", pageW - 26f, 28f, Paint(titleP).apply { textSize = 14f })
+                        y = 70f
+                    }
+                    if (idx % 2 == 0) {
+                        canvas.drawRoundRect(RectF(26f, y - 14f, pageW - 26f, y + 8f), 4f, 4f, rowBgEven)
+                    }
+                    val pct = (entry.value * 100) / safeTotal
+                    canvas.drawText(entry.key.take(56), pageW - 34f, y, rowText)
+                    canvas.drawText("${entry.value}  ($pct%)", 34f, y, rowNum)
+                    y += 22f
+                }
+                drawFooter(canvas, pageNum)
+                pdf.finishPage(page)
+            }
+
+            val dir = File(ctx.cacheDir, "reports").apply { mkdirs() }
+            val outFile = File(dir, "nafis_analytics_${System.currentTimeMillis()}.pdf")
+            FileOutputStream(outFile).use { fos -> pdf.writeTo(fos) }
+            pdf.close()
+
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(shareIntent, "مشاركة تقرير التحليلات (PDF)"))
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "خطأ في إنشاء ملف PDF: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     // --- 3. رسوم بيانية بسيطة للأجهزة وأوقات الذروة ---
     fun showAnalyticsChartsSheet(
         ctx: Context,
@@ -450,6 +859,7 @@ object ProTools {
         }
         val metricViews = mutableMapOf<String, TextView>()
         var lastReportText = ""
+        var exportPdfAction: (() -> Unit)? = null
         val liveCasesByDate = mutableMapOf<String, List<RadiationCase>>()
         var fetchJob: kotlinx.coroutines.Job? = null
         dialog.setOnDismissListener { fetchJob?.cancel() }
@@ -897,6 +1307,114 @@ object ProTools {
                 appendLine("• التوقع لنهاية الشيفت: ~$projectedShift فحص")
                 append("• التوقع الشهري: ~$projectedMonth فحص")
             }
+
+            // رسم دائري احترافي ملوّن لتوزيع الأجهزة في الفترة
+            val donutSource = if (allLiveScans.isNotEmpty()) allLiveScans else scans
+            val modSlices = listOf(
+                Triple("MRI (رنين)", donutSource.count { it.modality == "MRI" }, "#8B5CF6"),
+                Triple("CT (مقطعية)", donutSource.count { it.modality == "CT" }, "#38BDF8"),
+                Triple("CR (عادية)", donutSource.count { it.modality == "CR" }, "#10B981"),
+                Triple("DEXA (هشاشة)", donutSource.count { isDexa(it) }, "#F59E0B"),
+                Triple("أخرى", donutSource.count { it.modality == "OTHER" && !isDexa(it) }, "#64748B")
+            )
+            val donutCard = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(ctx, "#161B22", 12f, "#2B333E")
+                setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(ctx, 12)
+                }
+            }
+            donutCard.addView(TextView(ctx).apply {
+                text = "🍩 مخطط دائري لتوزيع الأجهزة ($periodLabel)"
+                setTextColor(Color.parseColor("#F0F6FC"))
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(ctx, 8))
+            })
+            val donutRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            donutRow.addView(DonutChartView(ctx, modSlices, "${donutSource.size}", "فحص").apply {
+                layoutParams = LinearLayout.LayoutParams(dp(ctx, 126), dp(ctx, 126)).apply {
+                    marginEnd = dp(ctx, 12)
+                }
+            })
+            val legendCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val safeDonutTotal = donutSource.size.coerceAtLeast(1)
+            modSlices.forEach { (lbl, cnt, hex) ->
+                val pct = (cnt * 100) / safeDonutTotal
+                val lr = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(ctx, 5)
+                    }
+                }
+                lr.addView(View(ctx).apply {
+                    background = roundedBg(ctx, hex, 3f, null)
+                    layoutParams = LinearLayout.LayoutParams(dp(ctx, 10), dp(ctx, 10)).apply {
+                        marginEnd = dp(ctx, 6)
+                    }
+                })
+                lr.addView(TextView(ctx).apply {
+                    text = lbl
+                    setTextColor(Color.parseColor("#E6EDF3"))
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                lr.addView(TextView(ctx).apply {
+                    text = "$cnt ($pct%)"
+                    setTextColor(Color.parseColor(hex))
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                legendCol.addView(lr)
+            }
+            donutRow.addView(legendCol)
+            donutCard.addView(donutRow)
+            dynamicContainer.addView(donutCard)
+
+            val statusLabelPdf = statusDefs.firstOrNull { it.first == selectedStatus }?.second ?: "كل الحالات"
+            val metricLabelPdf = metricDefs.firstOrNull { it.first == selectedMetric }?.second ?: "فحوصات + أمبولات"
+            val pdfKpis = listOf(
+                Triple("إجمالي الفحوصات", "$periodTotalExams", "#0284C7"),
+                Triple("عدد المرضى", "$periodTotalPatients", "#059669"),
+                Triple("المتوسط اليومي", String.format(Locale.ENGLISH, "%.1f", avgTotal), "#7C3AED"),
+                Triple("الذروة / التوقّع", "$maxDay / ~$projectedShift", "#D97706")
+            )
+            val pdfFeatures = listOf(
+                Triple("صبغة", periodContrast.takeIf { allLiveScans.isNotEmpty() } ?: contrastCount, "#F59E0B"),
+                Triple("أمبول", periodAmpoules.takeIf { allLiveScans.isNotEmpty() } ?: ampouleCount, "#0EA5E9"),
+                Triple("طوارئ", periodEmergency.takeIf { allLiveScans.isNotEmpty() } ?: emergencyCount, "#EF4444"),
+                Triple("3D", period3D.takeIf { allLiveScans.isNotEmpty() } ?: threeDCount, "#8B5CF6")
+            )
+            val pdfExams = (if (allLiveScans.isNotEmpty()) allLiveScans else scans)
+                .groupBy { it.examName.trim().ifBlank { "بدون اسم" } }
+                .mapValues { it.value.size }
+                .entries
+                .sortedByDescending { it.value }
+            val pdfExamsTotal = (if (allLiveScans.isNotEmpty()) allLiveScans else scans).size
+
+            exportPdfAction = {
+                shareAnalyticsAsPdf(
+                    ctx = ctx,
+                    periodLabel = periodLabel,
+                    statusLabel = statusLabelPdf,
+                    modLabel = modLabel,
+                    metricLabel = metricLabelPdf,
+                    kpiItems = pdfKpis,
+                    modalitySlices = modSlices,
+                    featureBars = pdfFeatures,
+                    trendPoints = trendPoints,
+                    groupedExams = pdfExams,
+                    totalForExams = pdfExamsTotal
+                )
+            }
         }
 
         periodLabels.forEachIndexed { idx, (days, label) ->
@@ -1151,6 +1669,20 @@ object ProTools {
             }
         })
         box.addView(actionRow)
+
+        box.addView(TextView(ctx).apply {
+            text = "📄 تصدير تقرير PDF احترافي (بالشعار والرسوم البيانية)"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBg(ctx, "#7C3AED", 9f, null)
+            setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(ctx, 12)
+            }
+            setOnClickListener { exportPdfAction?.invoke() }
+        })
 
         // قسم توزيع أجهزة اليوم
         box.addView(TextView(ctx).apply {
