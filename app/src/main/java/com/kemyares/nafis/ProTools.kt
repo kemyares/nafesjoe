@@ -426,7 +426,7 @@ object ProTools {
         val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
         val shortFmt = SimpleDateFormat("dd/MM", Locale.ENGLISH)
         val todayCal = java.util.Calendar.getInstance()
-        val allScans = todayCases.filter { !it.isContrastAmpoule }
+        val allScans = todayCases
         val todayTotalAll = allScans.size
         val todayPatientsAll = allScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
         val todayDateStr = fmt.format(todayCal.time)
@@ -567,7 +567,7 @@ object ProTools {
 
             dynamicContainer.removeAllViews()
             val todayRaw = liveCasesByDate[todayDateStr] ?: todayCases
-            val scans = todayRaw.filter { !it.isContrastAmpoule && matchesMod(it, selectedMod) }
+            val scans = todayRaw.filter { matchesMod(it, selectedMod) }
             val todayTotal = scans.size
             val todayPatients = scans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
             val contrastCount = scans.count { it.isContrast }
@@ -584,7 +584,7 @@ object ProTools {
                 val dateStr = fmt.format(c.time)
                 val dayList = liveCasesByDate[dateStr]
                 if (dayList != null) {
-                    val dayScans = dayList.filter { !it.isContrastAmpoule && matchesMod(it, selectedMod) }
+                    val dayScans = dayList.filter { matchesMod(it, selectedMod) }
                     val t = dayScans.size
                     val p = dayScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
                     pastTotals.add(t)
@@ -686,7 +686,7 @@ object ProTools {
 
             // إجمالي الفترة كلها (فحوصات / مرضى / صبغة / أمبولات / طوارئ / 3D)
             val allLivePeriodCases = liveCasesByDate.values.flatten().filter { matchesMod(it, selectedMod) }
-            val allLiveScans = allLivePeriodCases.filter { !it.isContrastAmpoule }
+            val allLiveScans = allLivePeriodCases
             val periodTotalExams = if (allLiveScans.isNotEmpty()) allLiveScans.size else (periodSum + todayTotal)
             val periodTotalPatients = if (allLiveScans.isNotEmpty()) {
                 allLiveScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
@@ -999,7 +999,7 @@ object ProTools {
                             fetchStatusTv.text = "جارِ جلب بيانات يوم ${idx + 1} من ${datesToFetch.size} ($dStr)..."
                             val cases = repo.fetchCases(status = selectedStatus, dateStr = dStr)
                             liveCasesByDate[dStr] = cases
-                            val dScans = cases.filter { !it.isContrastAmpoule }
+                            val dScans = cases
                             val dPatients = dScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
                             prefs.edit()
                                 .putInt("daily_total_$dStr", dScans.size)
@@ -1171,7 +1171,7 @@ object ProTools {
             allCachedDates.forEach { dateKey ->
                 val dayCases = liveCasesByDate[dateKey]
                 val totalDayCases = if (dayCases != null) {
-                    dayCases.count { !it.isContrastAmpoule && matchesMod(it, selectedMod) }
+                    dayCases.count { matchesMod(it, selectedMod) }
                 } else {
                     prefs.getInt("daily_total_$dateKey", 0)
                 }
