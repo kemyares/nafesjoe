@@ -143,11 +143,45 @@ object GeminiAnalyzer {
             "meta-llama/llama-4-scout-17b-16e-instruct"
         )
         "OPENAI" -> "https://api.openai.com/v1/chat/completions" to listOf("gpt-4o-mini")
-        else -> "https://openrouter.ai/api/v1/chat/completions" to listOf(
-            "openrouter/free",
-            "google/gemma-3-27b-it:free",
-            "google/gemma-3-12b-it:free"
-        )
+        else -> "https://openrouter.ai/api/v1/chat/completions" to listOf("openrouter/free")
+    }
+
+    /** يجلب الموديلات المجانية المتاحة حالياً والتي تدعم الصور من OpenRouter مباشرةً */
+    private fun discoverOpenRouterFreeVisionModels(apiKey: String): List<String> {
+        return try {
+            val req = Request.Builder()
+                .url("https://openrouter.ai/api/v1/models")
+                .header("Authorization", "Bearer $apiKey")
+                .get()
+                .build()
+            testClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return emptyList()
+                val arr = JSONObject(res.body?.string().orEmpty()).optJSONArray("data") ?: return emptyList()
+                val found = mutableListOf<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    if (!id.endsWith(":free")) continue
+                    val mods = obj.optJSONObject("architecture")?.optJSONArray("input_modalities")
+                    var supportsImage = false
+                    if (mods != null) {
+                        for (j in 0 until mods.length()) {
+                            if (mods.optString(j) == "image") {
+                                supportsImage = true
+                                break
+                            }
+                        }
+                    }
+                    if (supportsImage) {
+                        found.add(id)
+                        if (found.size >= 5) break
+                    }
+                }
+                found
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     suspend fun analyzeAttachment(
@@ -319,7 +353,12 @@ object GeminiAnalyzer {
                 }
             }
             for (bk in backupKeys) {
-                for (model in models) {
+                val activeModels = if (backupProvider.uppercase() == "OPENROUTER") {
+                    (discoverOpenRouterFreeVisionModels(bk) + models).distinct()
+                } else {
+                    models
+                }
+                for (model in activeModels) {
                     val payload = JSONObject()
                         .put("model", model)
                         .put("max_tokens", maxTokens)
