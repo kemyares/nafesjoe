@@ -494,7 +494,8 @@ object ProTools {
         groupedExams: List<Map.Entry<String, Int>>,
         totalForExams: Int,
         allMetricSeries: List<Triple<String, String, List<Triple<String, Int, Boolean>>>> = emptyList(),
-        weekdayPoints: List<Pair<String, Int>> = emptyList()
+        weekdayPoints: List<Pair<String, Int>> = emptyList(),
+        dayNamesList: List<String> = emptyList()
     ) {
         try {
             val pdf = android.graphics.pdf.PdfDocument()
@@ -977,15 +978,16 @@ object ProTools {
                     c.drawRoundRect(RectF(26f, hy - 15f, pageW - 26f, hy + 9f), 5f, 5f, hdrBg)
                     val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.WHITE
-                        textSize = 9.5f
+                        textSize = 9.0f
                         typeface = Typeface.DEFAULT_BOLD
                         textAlign = Paint.Align.CENTER
                     }
-                    c.drawText("التاريخ", pageW - 72f, hy + 1f, hp)
-                    c.drawText("فحوصات+أمبول", pageW - 180f, hy + 1f, hp)
-                    c.drawText("بدون أمبول", pageW - 290f, hy + 1f, hp)
-                    c.drawText("صبغة+أمبول", pageW - 398f, hy + 1f, hp)
-                    c.drawText("المرضى", 68f, hy + 1f, hp)
+                    c.drawText("التاريخ", pageW - 62f, hy + 1f, hp)
+                    c.drawText("اليوم", pageW - 132f, hy + 1f, hp)
+                    c.drawText("فحوصات+أمبول", pageW - 224f, hy + 1f, hp)
+                    c.drawText("بدون أمبول", pageW - 322f, hy + 1f, hp)
+                    c.drawText("صبغة+أمبول", pageW - 416f, hy + 1f, hp)
+                    c.drawText("المرضى", 64f, hy + 1f, hp)
                 }
 
                 var dy = 86f
@@ -995,7 +997,7 @@ object ProTools {
                 val rowTodayP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DCFCE7") }
                 val cellP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.parseColor("#0F172A")
-                    textSize = 9.5f
+                    textSize = 9.2f
                     textAlign = Paint.Align.CENTER
                 }
                 val cellBoldP = Paint(cellP).apply { typeface = Typeface.DEFAULT_BOLD }
@@ -1021,11 +1023,13 @@ object ProTools {
                     val vNoAmp = sNoAmp.getOrNull(idx)?.second ?: 0
                     val vContrast = sContrast.getOrNull(idx)?.second ?: 0
                     val vPat = sPat.getOrNull(idx)?.second ?: 0
-                    canvas.drawText(dateLbl, pageW - 72f, dy, if (isTd) cellBoldP else cellP)
-                    canvas.drawText("$vAll", pageW - 180f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#2563EB") })
-                    canvas.drawText("$vNoAmp", pageW - 290f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#059669") })
-                    canvas.drawText("$vContrast", pageW - 398f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#D97706") })
-                    canvas.drawText("$vPat", 68f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#7C3AED") })
+                    val dNameTxt = dayNamesList.getOrNull(idx) ?: "—"
+                    canvas.drawText(dateLbl, pageW - 62f, dy, if (isTd) cellBoldP else cellP)
+                    canvas.drawText(dNameTxt, pageW - 132f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#334155") })
+                    canvas.drawText("$vAll", pageW - 224f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#2563EB") })
+                    canvas.drawText("$vNoAmp", pageW - 322f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#059669") })
+                    canvas.drawText("$vContrast", pageW - 416f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#D97706") })
+                    canvas.drawText("$vPat", 64f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#7C3AED") })
                     dy += 20f
                 }
 
@@ -1297,6 +1301,16 @@ object ProTools {
             val seriesNoAmp = mutableListOf<Triple<String, Int, Boolean>>()
             val seriesContrast = mutableListOf<Triple<String, Int, Boolean>>()
             val seriesPatients = mutableListOf<Triple<String, Int, Boolean>>()
+            val dayNamesList = mutableListOf<String>()
+            val dowNameMap = mapOf(
+                Calendar.SATURDAY to "السبت",
+                Calendar.SUNDAY to "الأحد",
+                Calendar.MONDAY to "الاثنين",
+                Calendar.TUESDAY to "الثلاثاء",
+                Calendar.WEDNESDAY to "الأربعاء",
+                Calendar.THURSDAY to "الخميس",
+                Calendar.FRIDAY to "الجمعة"
+            )
             val wdTotals = IntArray(8)
             val wdCounts = IntArray(8)
             val pastTotals = mutableListOf<Int>()
@@ -1337,6 +1351,7 @@ object ProTools {
                     seriesNoAmp.add(Triple(sLbl, tNoAmp, isTodayDate))
                     seriesContrast.add(Triple(sLbl, tContrastAll, isTodayDate))
                     seriesPatients.add(Triple(sLbl, p, isTodayDate))
+                    dayNamesList.add(dowNameMap[dow] ?: "")
                 } else {
                     val t = prefs.getInt("daily_total_$dateStr", -1)
                     val p = prefs.getInt("daily_patients_$dateStr", -1)
@@ -1350,6 +1365,7 @@ object ProTools {
                         seriesNoAmp.add(Triple(sLbl, t, isTodayDate))
                         seriesContrast.add(Triple(sLbl, 0, isTodayDate))
                         seriesPatients.add(Triple(sLbl, if (p >= 0) p else 0, isTodayDate))
+                        dayNamesList.add(dowNameMap[dow] ?: "")
                     }
                     if (p >= 0 && selectedMod == "ALL" && !isTodayDate) pastPatients.add(p)
                 }
@@ -1832,7 +1848,8 @@ object ProTools {
                     groupedExams = pdfExams,
                     totalForExams = pdfExamsTotal,
                     allMetricSeries = allMetricSeries,
-                    weekdayPoints = weekdayPoints
+                    weekdayPoints = weekdayPoints,
+                    dayNamesList = dayNamesList
                 )
             }
         }
