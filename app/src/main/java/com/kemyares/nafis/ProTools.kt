@@ -1245,7 +1245,7 @@ object ProTools {
             trendPoints.add(Triple("اليوم", todayMetricVal, true))
             seriesAll.add(Triple("اليوم", todayTotal, true))
             seriesNoAmp.add(Triple("اليوم", todayScansNoAmp.size, true))
-            seriesContrast.add(Triple("اليوم", contrastCount + ampouleCount, true))
+            seriesContrast.add(Triple("اليوم", scans.count { it.isContrast || it.isContrastAmpoule }, true))
             seriesPatients.add(Triple("اليوم", todayPatients, true))
 
             val allMetricSeries = listOf(
@@ -1841,6 +1841,9 @@ object ProTools {
                 while (!cursor.after(endC) && datesToFetch.size < 92) {
                     datesToFetch.add(fmt.format(cursor.time))
                     cursor.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                }
+                if (datesToFetch.isNotEmpty()) {
+                    selectedDays = datesToFetch.size
                 }
 
                 fetchJob?.cancel()
