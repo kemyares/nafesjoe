@@ -1373,7 +1373,7 @@ object ProTools {
                 Calendar.FRIDAY to "الجمعة"
             )
             val weekdayPoints = wdNames.map { (dow, name) ->
-                val avg = if (wdCounts[dow] > 0) wdTotals[dow] / wdCounts[dow] else 0
+                val avg = if (wdCounts[dow] > 0) ((wdTotals[dow].toFloat() / wdCounts[dow]) + 0.5f).toInt() else 0
                 name to avg
             }
 
@@ -1401,7 +1401,7 @@ object ProTools {
                 val safeElapsed = elapsed.coerceIn(1, shiftDuration.coerceAtLeast(1))
                 ((todayMetricVal.toFloat() / safeElapsed) * shiftDuration).toInt().coerceAtLeast(todayMetricVal)
             } else {
-                todayTotal
+                todayMetricVal
             }
             val projectedMonth = (avgTotal * 30f).toInt()
 
