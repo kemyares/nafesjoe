@@ -1301,12 +1301,19 @@ object ProTools {
             val wdCounts = IntArray(8)
             val pastTotals = mutableListOf<Int>()
             val pastPatients = mutableListOf<Int>()
-            val daysToChart = selectedDays.coerceAtMost(30)
-            for (i in selectedDays downTo 1) {
-                val c = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -i) }
-                val dateStr = fmt.format(c.time)
-                val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
-                val dayList = liveCasesByDate[dateStr]
+            val iterCal = (fromCal.clone() as java.util.Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+            val endIterCal = (toCal.clone() as java.util.Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+            var iterGuard = 0
+            while (!iterCal.after(endIterCal) && iterGuard < 120) {
+                val dateStr = fmt.format(iterCal.time)
+                val isTodayDate = dateStr == todayDateStr
+                val dow = iterCal.get(java.util.Calendar.DAY_OF_WEEK)
+                val sLbl = if (isTodayDate) "اليوم" else shortFmt.format(iterCal.time)
+                val dayList = liveCasesByDate[dateStr] ?: if (isTodayDate) todayCases else null
                 if (dayList != null) {
                     val dayScans = dayList.filter { matchesMod(it, selectedMod) }
                     val tAll = dayScans.size
@@ -1319,46 +1326,36 @@ object ProTools {
                         "PATIENTS" -> p
                         else -> tAll
                     }
-                    pastTotals.add(metricVal)
-                    pastPatients.add(p)
+                    if (!isTodayDate) {
+                        pastTotals.add(metricVal)
+                        pastPatients.add(p)
+                    }
                     wdTotals[dow] += metricVal
                     wdCounts[dow] += 1
-                    if (i <= daysToChart) {
-                        val sLbl = shortFmt.format(c.time)
-                        trendPoints.add(Triple(sLbl, metricVal, false))
-                        seriesAll.add(Triple(sLbl, tAll, false))
-                        seriesNoAmp.add(Triple(sLbl, tNoAmp, false))
-                        seriesContrast.add(Triple(sLbl, tContrastAll, false))
-                        seriesPatients.add(Triple(sLbl, p, false))
-                    }
+                    trendPoints.add(Triple(sLbl, metricVal, isTodayDate))
+                    seriesAll.add(Triple(sLbl, tAll, isTodayDate))
+                    seriesNoAmp.add(Triple(sLbl, tNoAmp, isTodayDate))
+                    seriesContrast.add(Triple(sLbl, tContrastAll, isTodayDate))
+                    seriesPatients.add(Triple(sLbl, p, isTodayDate))
                 } else {
                     val t = prefs.getInt("daily_total_$dateStr", -1)
                     val p = prefs.getInt("daily_patients_$dateStr", -1)
                     if (t >= 0 && selectedMod == "ALL") {
                         val metricVal = if (selectedMetric == "PATIENTS" && p >= 0) p else t
-                        pastTotals.add(metricVal)
+                        if (!isTodayDate) pastTotals.add(metricVal)
                         wdTotals[dow] += metricVal
                         wdCounts[dow] += 1
-                        if (i <= daysToChart) {
-                            val sLbl = shortFmt.format(c.time)
-                            trendPoints.add(Triple(sLbl, metricVal, false))
-                            seriesAll.add(Triple(sLbl, t, false))
-                            seriesNoAmp.add(Triple(sLbl, t, false))
-                            seriesContrast.add(Triple(sLbl, 0, false))
-                            seriesPatients.add(Triple(sLbl, if (p >= 0) p else 0, false))
-                        }
+                        trendPoints.add(Triple(sLbl, metricVal, isTodayDate))
+                        seriesAll.add(Triple(sLbl, t, isTodayDate))
+                        seriesNoAmp.add(Triple(sLbl, t, isTodayDate))
+                        seriesContrast.add(Triple(sLbl, 0, isTodayDate))
+                        seriesPatients.add(Triple(sLbl, if (p >= 0) p else 0, isTodayDate))
                     }
-                    if (p >= 0 && selectedMod == "ALL") pastPatients.add(p)
+                    if (p >= 0 && selectedMod == "ALL" && !isTodayDate) pastPatients.add(p)
                 }
+                iterCal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                iterGuard++
             }
-            val todayDow = todayCal.get(java.util.Calendar.DAY_OF_WEEK)
-            wdTotals[todayDow] += todayMetricVal
-            wdCounts[todayDow] += 1
-            trendPoints.add(Triple("اليوم", todayMetricVal, true))
-            seriesAll.add(Triple("اليوم", todayTotal, true))
-            seriesNoAmp.add(Triple("اليوم", todayScansNoAmp.size, true))
-            seriesContrast.add(Triple("اليوم", scans.count { it.isContrast || it.isContrastAmpoule }, true))
-            seriesPatients.add(Triple("اليوم", todayPatients, true))
 
             val allMetricSeries = listOf(
                 Triple("فحوصات + أمبولات", "#2563EB", seriesAll),
