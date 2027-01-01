@@ -825,13 +825,23 @@ object ProTools {
                         val cRight = left + cellW - 10f
                         val cBottom = top + cellH - 24f
                         val cMaxH = 104f
-                        val ptsShow = mPts.takeLast(14)
+                        val ptsShow = mPts
                         val maxV = ptsShow.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
                         val sW = (cRight - cLeft) / ptsShow.size.coerceAtLeast(1)
-                        val bW = (sW * 0.62f).coerceIn(5f, 16f)
+                        val bW = (sW * 0.62f).coerceIn(3f, 16f)
                         for (g in 0..2) {
                             val gy = cBottom - (cMaxH * g / 2f)
                             canvas.drawLine(cLeft, gy, cRight, gy, gridP)
+                        }
+                        val valTxtSz = when {
+                            ptsShow.size <= 10 -> 7.2f
+                            ptsShow.size <= 18 -> 6.0f
+                            else -> 4.8f
+                        }
+                        val lblTxtSz = when {
+                            ptsShow.size <= 10 -> 6.8f
+                            ptsShow.size <= 18 -> 5.6f
+                            else -> 4.5f
                         }
                         ptsShow.forEachIndexed { pi, (pl, pv, isTd) ->
                             val cx = cLeft + sW * pi + sW / 2f
@@ -840,29 +850,27 @@ object ProTools {
                                 color = Color.parseColor(if (isTd) "#10B981" else mColor)
                             }
                             canvas.drawRoundRect(RectF(cx - bW / 2f, cBottom - bh, cx + bW / 2f, cBottom), 3f, 3f, bp)
-                            if (ptsShow.size <= 10 || pi % 2 == 0 || isTd) {
-                                canvas.drawText(
-                                    "$pv",
-                                    cx,
-                                    cBottom - bh - 3f,
-                                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                        color = Color.parseColor("#0F172A")
-                                        textSize = 7.2f
-                                        typeface = Typeface.DEFAULT_BOLD
-                                        textAlign = Paint.Align.CENTER
-                                    }
-                                )
-                                canvas.drawText(
-                                    pl,
-                                    cx,
-                                    cBottom + 12f,
-                                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                        color = Color.parseColor("#64748B")
-                                        textSize = 6.8f
-                                        textAlign = Paint.Align.CENTER
-                                    }
-                                )
-                            }
+                            canvas.drawText(
+                                "$pv",
+                                cx,
+                                cBottom - bh - 3f,
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = Color.parseColor("#0F172A")
+                                    textSize = valTxtSz
+                                    typeface = Typeface.DEFAULT_BOLD
+                                    textAlign = Paint.Align.CENTER
+                                }
+                            )
+                            canvas.drawText(
+                                pl,
+                                cx,
+                                cBottom + 11f,
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = Color.parseColor("#64748B")
+                                    textSize = lblTxtSz
+                                    textAlign = Paint.Align.CENTER
+                                }
+                            )
                         }
                     }
                 }
@@ -925,7 +933,81 @@ object ProTools {
                 pdf.finishPage(page)
             }
 
-            // ===== الصفحة 3+: جدول تفصيل كل الفحوصات المضافة =====
+            // ===== جدول تفصيلي باليوم (بدون تخطّي أي يوم) =====
+            if (allMetricSeries.size >= 4 && allMetricSeries[0].third.isNotEmpty()) {
+                val sAll = allMetricSeries[0].third
+                val sNoAmp = allMetricSeries[1].third
+                val sContrast = allMetricSeries[2].third
+                val sPat = allMetricSeries[3].third
+                pageNum++
+                page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                canvas = page.canvas
+                canvas.drawRect(0f, 0f, pageW.toFloat(), 58f, headerP)
+                canvas.drawRect(0f, 54f, pageW.toFloat(), 58f, accentP)
+                canvas.drawText("جدول تفصيلي باليوم — ${sAll.size} يوم", pageW - 26f, 36f, Paint(titleP).apply { textSize = 15.5f })
+
+                fun drawTableHeader(c: Canvas, hy: Float) {
+                    val hdrBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E293B") }
+                    c.drawRoundRect(RectF(26f, hy - 15f, pageW - 26f, hy + 9f), 5f, 5f, hdrBg)
+                    val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        textSize = 9.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        textAlign = Paint.Align.CENTER
+                    }
+                    c.drawText("التاريخ", pageW - 72f, hy + 1f, hp)
+                    c.drawText("فحوصات+أمبول", pageW - 180f, hy + 1f, hp)
+                    c.drawText("بدون أمبول", pageW - 290f, hy + 1f, hp)
+                    c.drawText("صبغة+أمبول", pageW - 398f, hy + 1f, hp)
+                    c.drawText("المرضى", 68f, hy + 1f, hp)
+                }
+
+                var dy = 86f
+                drawTableHeader(canvas, dy)
+                dy += 24f
+                val rowEvenP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
+                val rowTodayP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DCFCE7") }
+                val cellP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#0F172A")
+                    textSize = 9.5f
+                    textAlign = Paint.Align.CENTER
+                }
+                val cellBoldP = Paint(cellP).apply { typeface = Typeface.DEFAULT_BOLD }
+
+                sAll.forEachIndexed { idx, (dateLbl, vAll, isTd) ->
+                    if (dy > pageH - 64f) {
+                        drawFooter(canvas, pageNum)
+                        pdf.finishPage(page)
+                        pageNum++
+                        page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                        canvas = page.canvas
+                        canvas.drawRect(0f, 0f, pageW.toFloat(), 44f, headerP)
+                        canvas.drawRect(0f, 40f, pageW.toFloat(), 44f, accentP)
+                        canvas.drawText("تابع الجدول اليومي", pageW - 26f, 28f, Paint(titleP).apply { textSize = 14f })
+                        dy = 70f
+                        drawTableHeader(canvas, dy)
+                        dy += 24f
+                    }
+                    when {
+                        isTd -> canvas.drawRoundRect(RectF(26f, dy - 13f, pageW - 26f, dy + 8f), 4f, 4f, rowTodayP)
+                        idx % 2 == 0 -> canvas.drawRoundRect(RectF(26f, dy - 13f, pageW - 26f, dy + 8f), 4f, 4f, rowEvenP)
+                    }
+                    val vNoAmp = sNoAmp.getOrNull(idx)?.second ?: 0
+                    val vContrast = sContrast.getOrNull(idx)?.second ?: 0
+                    val vPat = sPat.getOrNull(idx)?.second ?: 0
+                    canvas.drawText(dateLbl, pageW - 72f, dy, if (isTd) cellBoldP else cellP)
+                    canvas.drawText("$vAll", pageW - 180f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#2563EB") })
+                    canvas.drawText("$vNoAmp", pageW - 290f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#059669") })
+                    canvas.drawText("$vContrast", pageW - 398f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#D97706") })
+                    canvas.drawText("$vPat", 68f, dy, Paint(cellBoldP).apply { color = Color.parseColor("#7C3AED") })
+                    dy += 20f
+                }
+
+                drawFooter(canvas, pageNum)
+                pdf.finishPage(page)
+            }
+
+            // ===== الصفحة الأخيرة+: جدول تفصيل كل الفحوصات المضافة =====
             if (groupedExams.isNotEmpty()) {
                 pageNum++
                 page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
