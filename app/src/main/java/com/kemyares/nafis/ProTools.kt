@@ -417,10 +417,10 @@ object ProTools {
     private fun fmtPct(count: Int, total: Int): String {
         if (total <= 0 || count <= 0) return "0%"
         val pct = (count * 100.0) / total
-        return if (pct >= 10.0 && pct % 1.0 == 0.0) {
-            "${pct.toInt()}%"
-        } else {
-            String.format(Locale.ENGLISH, "%.1f%%", pct)
+        return when {
+            pct >= 10.0 && pct % 1.0 == 0.0 -> "${pct.toInt()}%"
+            pct < 1.0 -> String.format(Locale.ENGLISH, "%.2f%%", pct)
+            else -> String.format(Locale.ENGLISH, "%.1f%%", pct)
         }
     }
 
@@ -1291,7 +1291,7 @@ object ProTools {
             val ampouleCount = todayRaw.count { it.isContrastAmpoule && matchesMod(it, selectedMod) }
             val todayMetricVal = when (selectedMetric) {
                 "EXAMS_NO_AMP" -> todayScansNoAmp.size
-                "CONTRAST_ALL" -> scans.count { it.isContrast || it.isContrastAmpoule }
+                "CONTRAST_ALL" -> contrastCount + ampouleCount
                 "PATIENTS" -> todayPatients
                 else -> todayTotal
             }
@@ -1332,7 +1332,7 @@ object ProTools {
                     val dayScans = dayList.filter { matchesMod(it, selectedMod) }
                     val tAll = dayScans.size
                     val tNoAmp = dayScans.count { !it.isContrastAmpoule }
-                    val tContrastAll = dayScans.count { it.isContrast || it.isContrastAmpoule }
+                    val tContrastAll = dayScans.count { it.isContrast } + dayScans.count { it.isContrastAmpoule }
                     val p = dayScans.map { it.patientId }.filter { it.isNotBlank() }.distinct().size
                     val metricVal = when (selectedMetric) {
                         "EXAMS_NO_AMP" -> tNoAmp
@@ -1465,7 +1465,7 @@ object ProTools {
             dynamicContainer.addView(kpiRow2)
 
             // شريط خصائص اليوم (صبغة+أمبول / صبغة / أمبول / طوارئ / 3D)
-            val todayContrastAll = scans.count { it.isContrast || it.isContrastAmpoule }
+            val todayContrastAll = contrastCount + ampouleCount
             val flagsCard = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 background = roundedBg(ctx, "#1C222B", 10f, "#2B333E")
@@ -1504,7 +1504,7 @@ object ProTools {
             }
             val periodContrast = allLiveScans.count { it.isContrast }
             val periodAmpoules = allLivePeriodCases.count { it.isContrastAmpoule }
-            val periodContrastAll = allLiveScans.count { it.isContrast || it.isContrastAmpoule }
+            val periodContrastAll = periodContrast + periodAmpoules
             val periodEmergency = allLiveScans.count { it.isEmergency }
             val period3D = allLiveScans.count { it.is3D }
 
