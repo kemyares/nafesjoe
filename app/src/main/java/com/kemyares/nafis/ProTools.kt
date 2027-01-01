@@ -770,90 +770,108 @@ object ProTools {
             drawFooter(canvas, pageNum)
             pdf.finishPage(page)
 
-            // ===== الصفحة 2: مخططات جميع الخيارات (4 مقاييس) + أكثر أيام الأسبوع زحمة =====
-            if (allMetricSeries.isNotEmpty() || weekdayPoints.isNotEmpty()) {
-                pageNum++
-                page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-                canvas = page.canvas
-                canvas.drawRect(0f, 0f, pageW.toFloat(), 58f, headerP)
-                canvas.drawRect(0f, 54f, pageW.toFloat(), 58f, accentP)
-                canvas.drawText("مخططات جميع الخيارات وأيام الأسبوع الأكثر زحمة", pageW - 26f, 36f, Paint(titleP).apply { textSize = 15.5f })
+            // ===== الصفحات 2 & 3: مخططات جميع الخيارات بعرض الصفحة الكامل (رسمين واسعين في كل صفحة) =====
+            if (allMetricSeries.isNotEmpty()) {
+                val chunks = allMetricSeries.take(4).chunked(2)
+                chunks.forEachIndexed { chunkIdx, pairList ->
+                    pageNum++
+                    page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                    canvas = page.canvas
+                    canvas.drawRect(0f, 0f, pageW.toFloat(), 58f, headerP)
+                    canvas.drawRect(0f, 54f, pageW.toFloat(), 58f, accentP)
+                    canvas.drawText(
+                        "مخططات الأداء اليومي التفصيلية (${chunkIdx + 1}/${chunks.size}) — $periodLabel",
+                        pageW - 26f,
+                        36f,
+                        Paint(titleP).apply { textSize = 13.5f }
+                    )
 
-                if (allMetricSeries.isNotEmpty()) {
-                    val gridTop = 78f
-                    val gridGapX = 14f
-                    val gridGapY = 14f
-                    val cellW = (pageW - 52f - gridGapX) / 2f
-                    val cellH = 178f
-                    allMetricSeries.take(4).forEachIndexed { idx, (mLabel, mColor, mPts) ->
-                        val col = idx % 2
-                        val row = idx / 2
-                        val left = 26f + col * (cellW + gridGapX)
-                        val top = gridTop + row * (cellH + gridGapY)
-                        val cellRect = RectF(left, top, left + cellW, top + cellH)
-                        canvas.drawRoundRect(cellRect, 10f, 10f, kpiCardBg)
-                        canvas.drawRoundRect(cellRect, 10f, 10f, kpiStroke)
+                    val cardLeft = 26f
+                    val cardRight = pageW - 26f
+                    val cardWidth = cardRight - cardLeft
+                    val fullCardH = 330f
+                    val cardGapY = 24f
+
+                    pairList.forEachIndexed { rowIdx, (mLabel, mColor, mPts) ->
+                        val top = 80f + rowIdx * (fullCardH + cardGapY)
+                        val cellRect = RectF(cardLeft, top, cardRight, top + fullCardH)
+                        canvas.drawRoundRect(cellRect, 12f, 12f, kpiCardBg)
+                        canvas.drawRoundRect(cellRect, 12f, 12f, kpiStroke)
                         val accentBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(mColor) }
-                        canvas.drawRoundRect(RectF(left, top, left + cellW, top + 5f), 4f, 4f, accentBar)
+                        canvas.drawRoundRect(RectF(cardLeft, top, cardRight, top + 7f), 4f, 4f, accentBar)
 
                         val totalM = mPts.sumOf { it.second }
                         val avgM = if (mPts.isNotEmpty()) totalM.toFloat() / mPts.size else 0f
+                        val maxM = mPts.maxOfOrNull { it.second } ?: 0
+                        val minM = mPts.minOfOrNull { it.second } ?: 0
+
                         canvas.drawText(
                             mLabel,
-                            left + cellW - 10f,
-                            top + 24f,
+                            cardRight - 16f,
+                            top + 32f,
                             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                 color = Color.parseColor("#0F172A")
-                                textSize = 11f
+                                textSize = 14f
                                 typeface = Typeface.DEFAULT_BOLD
                                 textAlign = Paint.Align.RIGHT
                             }
                         )
                         canvas.drawText(
-                            "الإجمالي: $totalM  |  المتوسط: ${String.format(Locale.ENGLISH, "%.1f", avgM)}",
-                            left + 10f,
-                            top + 24f,
+                            "الإجمالي: $totalM  |  المتوسط: ${String.format(Locale.ENGLISH, "%.1f", avgM)}  |  الذروة: $maxM  |  الأدنى: $minM",
+                            cardLeft + 16f,
+                            top + 32f,
                             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                 color = Color.parseColor(mColor)
-                                textSize = 9f
+                                textSize = 10f
                                 typeface = Typeface.DEFAULT_BOLD
                                 textAlign = Paint.Align.LEFT
                             }
                         )
 
-                        val cLeft = left + 10f
-                        val cRight = left + cellW - 10f
-                        val cBottom = top + cellH - 24f
-                        val cMaxH = 104f
-                        val ptsShow = mPts
-                        val maxV = ptsShow.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-                        val sW = (cRight - cLeft) / ptsShow.size.coerceAtLeast(1)
-                        val bW = (sW * 0.62f).coerceIn(3f, 16f)
-                        for (g in 0..2) {
-                            val gy = cBottom - (cMaxH * g / 2f)
-                            canvas.drawLine(cLeft, gy, cRight, gy, gridP)
+                        val cLeft = cardLeft + 36f
+                        val cRight = cardRight - 18f
+                        val cBottom = top + fullCardH - 38f
+                        val cMaxH = 216f
+                        val maxV = maxM.coerceAtLeast(1)
+                        val sW = (cRight - cLeft) / mPts.size.coerceAtLeast(1)
+                        val bW = (sW * 0.62f).coerceIn(4f, 24f)
+
+                        val yAxisP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor("#94A3B8")
+                            textSize = 8f
+                            textAlign = Paint.Align.RIGHT
                         }
+                        for (g in 0..4) {
+                            val gy = cBottom - (cMaxH * g / 4f)
+                            canvas.drawLine(cLeft, gy, cRight, gy, gridP)
+                            val yVal = (maxV * g / 4f).toInt()
+                            canvas.drawText("$yVal", cLeft - 6f, gy + 3f, yAxisP)
+                        }
+
                         val valTxtSz = when {
-                            ptsShow.size <= 10 -> 7.2f
-                            ptsShow.size <= 18 -> 6.0f
-                            else -> 4.8f
+                            mPts.size <= 14 -> 8.5f
+                            mPts.size <= 24 -> 7.0f
+                            else -> 5.8f
                         }
                         val lblTxtSz = when {
-                            ptsShow.size <= 10 -> 6.8f
-                            ptsShow.size <= 18 -> 5.6f
-                            else -> 4.5f
+                            mPts.size <= 14 -> 8.0f
+                            mPts.size <= 24 -> 6.5f
+                            else -> 5.2f
                         }
-                        ptsShow.forEachIndexed { pi, (pl, pv, isTd) ->
+                        mPts.forEachIndexed { pi, (pl, pv, isTd) ->
                             val cx = cLeft + sW * pi + sW / 2f
-                            val bh = ((pv.toFloat() / maxV.toFloat()) * cMaxH).coerceAtLeast(if (pv > 0) 4f else 1.5f)
-                            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = Color.parseColor(if (isTd) "#10B981" else mColor)
+                            val bh = ((pv.toFloat() / maxV.toFloat()) * cMaxH).coerceAtLeast(if (pv > 0) 6f else 2f)
+                            val barColor = when {
+                                isTd -> "#10B981"
+                                pv == maxM && maxM > 0 -> "#F59E0B"
+                                else -> mColor
                             }
-                            canvas.drawRoundRect(RectF(cx - bW / 2f, cBottom - bh, cx + bW / 2f, cBottom), 3f, 3f, bp)
+                            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(barColor) }
+                            canvas.drawRoundRect(RectF(cx - bW / 2f, cBottom - bh, cx + bW / 2f, cBottom), 4f, 4f, bp)
                             canvas.drawText(
                                 "$pv",
                                 cx,
-                                cBottom - bh - 3f,
+                                cBottom - bh - 5f,
                                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                     color = Color.parseColor("#0F172A")
                                     textSize = valTxtSz
@@ -864,69 +882,77 @@ object ProTools {
                             canvas.drawText(
                                 pl,
                                 cx,
-                                cBottom + 11f,
+                                cBottom + 16f,
                                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                    color = Color.parseColor("#64748B")
+                                    color = Color.parseColor("#475569")
                                     textSize = lblTxtSz
                                     textAlign = Paint.Align.CENTER
                                 }
                             )
                         }
                     }
+
+                    drawFooter(canvas, pageNum)
+                    pdf.finishPage(page)
                 }
+            }
 
-                // رسم أكثر أيام الأسبوع زحمة (Horizontal Bar Chart)
-                if (weekdayPoints.isNotEmpty()) {
-                    val wdTop = if (allMetricSeries.isNotEmpty()) 468f else 90f
+            // ===== صفحة مخصصة: أكثر أيام الأسبوع زحمة (Horizontal Bar Chart) =====
+            if (weekdayPoints.isNotEmpty()) {
+                pageNum++
+                page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                canvas = page.canvas
+                canvas.drawRect(0f, 0f, pageW.toFloat(), 58f, headerP)
+                canvas.drawRect(0f, 54f, pageW.toFloat(), 58f, accentP)
+                canvas.drawText(
+                    "🔥 أكثر أيام الأسبوع زحمة ($metricLabel — $periodLabel)",
+                    pageW - 26f,
+                    36f,
+                    Paint(titleP).apply { textSize = 13.5f }
+                )
+
+                val wdBox = RectF(26f, 88f, pageW - 26f, 430f)
+                canvas.drawRoundRect(wdBox, 12f, 12f, kpiCardBg)
+                canvas.drawRoundRect(wdBox, 12f, 12f, kpiStroke)
+
+                val maxWd = weekdayPoints.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+                val trackLeft = 104f
+                val trackRight = pageW - 116f
+                val trackW = (trackRight - trackLeft).coerceAtLeast(80f)
+                var wy = 134f
+                weekdayPoints.forEach { (dayName, avgVal) ->
+                    val isPeak = avgVal == maxWd && avgVal > 0
+                    val barColor = if (isPeak) "#F59E0B" else "#2563EB"
                     canvas.drawText(
-                        "🔥 أكثر أيام الأسبوع زحمة ($metricLabel — $periodLabel)",
-                        pageW - 26f,
-                        wdTop,
-                        secTitleP
-                    )
-                    val wdBox = RectF(26f, wdTop + 12f, pageW - 26f, wdTop + 264f)
-                    canvas.drawRoundRect(wdBox, 10f, 10f, kpiCardBg)
-                    canvas.drawRoundRect(wdBox, 10f, 10f, kpiStroke)
-
-                    val maxWd = weekdayPoints.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-                    val trackLeft = 92f
-                    val trackRight = pageW - 104f
-                    val trackW = (trackRight - trackLeft).coerceAtLeast(80f)
-                    var wy = wdTop + 44f
-                    weekdayPoints.forEach { (dayName, avgVal) ->
-                        val isPeak = avgVal == maxWd && avgVal > 0
-                        val barColor = if (isPeak) "#F59E0B" else "#2563EB"
-                        canvas.drawText(
-                            if (isPeak) "⭐ $dayName" else dayName,
-                            pageW - 38f,
-                            wy + 4f,
-                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = Color.parseColor(if (isPeak) "#B45309" else "#0F172A")
-                                textSize = 11f
-                                typeface = Typeface.DEFAULT_BOLD
-                                textAlign = Paint.Align.RIGHT
-                            }
-                        )
-                        val trackP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
-                        canvas.drawRoundRect(RectF(trackLeft, wy - 7f, trackRight, wy + 7f), 5f, 5f, trackP)
-                        val fillW = ((avgVal.toFloat() / maxWd.toFloat()) * trackW).coerceAtLeast(if (avgVal > 0) 6f else 0f)
-                        if (fillW > 0f) {
-                            val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(barColor) }
-                            canvas.drawRoundRect(RectF(trackRight - fillW, wy - 7f, trackRight, wy + 7f), 5f, 5f, fillP)
+                        if (isPeak) "⭐ $dayName" else dayName,
+                        pageW - 40f,
+                        wy + 5f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isPeak) "#B45309" else "#0F172A")
+                            textSize = 12.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            textAlign = Paint.Align.RIGHT
                         }
-                        canvas.drawText(
-                            "$avgVal / يوم",
-                            38f,
-                            wy + 4f,
-                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = Color.parseColor(barColor)
-                                textSize = 10f
-                                typeface = Typeface.DEFAULT_BOLD
-                                textAlign = Paint.Align.LEFT
-                            }
-                        )
-                        wy += 32f
+                    )
+                    val trackP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
+                    canvas.drawRoundRect(RectF(trackLeft, wy - 9f, trackRight, wy + 9f), 6f, 6f, trackP)
+                    val fillW = ((avgVal.toFloat() / maxWd.toFloat()) * trackW).coerceAtLeast(if (avgVal > 0) 8f else 0f)
+                    if (fillW > 0f) {
+                        val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(barColor) }
+                        canvas.drawRoundRect(RectF(trackRight - fillW, wy - 9f, trackRight, wy + 9f), 6f, 6f, fillP)
                     }
+                    canvas.drawText(
+                        "$avgVal / يوم",
+                        40f,
+                        wy + 5f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(barColor)
+                            textSize = 11.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            textAlign = Paint.Align.LEFT
+                        }
+                    )
+                    wy += 42f
                 }
 
                 drawFooter(canvas, pageNum)
