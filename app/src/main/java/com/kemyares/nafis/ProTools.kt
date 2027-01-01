@@ -1141,6 +1141,10 @@ object ProTools {
             }
         }
 
+        // اختيار تاريخ مخصص (من - إلى) — متاح لكل الحسابات والرسوم والـ PDF
+        val fromCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -(selectedDays - 1).coerceAtLeast(0)) }
+        val toCal = (todayCal.clone() as java.util.Calendar)
+
         fun renderAll() {
             periodViews.forEach { (d, tv) ->
                 val active = d == selectedDays
@@ -1268,7 +1272,10 @@ object ProTools {
                 name to avg
             }
 
-            val periodLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
+            val rangeFromStr = fmt.format(fromCal.time)
+            val rangeToStr = fmt.format(toCal.time)
+            val periodBaseLabel = periodLabels.firstOrNull { it.first == selectedDays }?.second ?: "$selectedDays يوم"
+            val periodLabel = "$periodBaseLabel (من $rangeFromStr إلى $rangeToStr)"
             val modLabel = modFilterDefs.firstOrNull { it.first == selectedMod }?.second ?: "الكل"
             val periodSum = pastTotals.sum()
             val avgTotal = if (pastTotals.isNotEmpty()) (periodSum.toFloat() / pastTotals.size) else todayMetricVal.toFloat()
@@ -1747,8 +1754,6 @@ object ProTools {
         box.addView(periodRow)
 
         // اختيار تاريخ مخصص (من - إلى)
-        val fromCal = (todayCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -(selectedDays - 1).coerceAtLeast(0)) }
-        val toCal = (todayCal.clone() as java.util.Calendar)
         val rangeRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
